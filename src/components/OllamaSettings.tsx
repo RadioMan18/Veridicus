@@ -14,6 +14,13 @@ interface OllamaModel {
   modified_at: string;
 }
 
+interface SkillContextNeed {
+  minimum_num_ctx: number;
+  full_prompt_num_ctx: number;
+  resume_bytes: number;
+  ledger_bytes: number;
+}
+
 export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps) {
   const [models, setModels] = useState<OllamaModel[]>([]);
   const [loading, setLoading] = useState(false);
@@ -22,6 +29,7 @@ export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps)
   const [fast, setFast] = useState('');
   const [deep, setDeep] = useState('');
   const [numCtx, setNumCtx] = useState('24576');
+  const [ctxNeed, setCtxNeed] = useState<SkillContextNeed | null>(null);
   const [newModel, setNewModel] = useState('');
 
   const loadModels = async () => {
@@ -41,6 +49,14 @@ export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps)
         if (config.num_ctx) setNumCtx(String(config.num_ctx));
       } catch {
         // Model roles are optional until the user picks them.
+      }
+
+      try {
+        const need: SkillContextNeed | null = await invoke('skill_context_requirement');
+        setCtxNeed(need);
+      } catch {
+        // Without a resume and ledger there is nothing to size the window against.
+        setCtxNeed(null);
       }
     } catch (err: any) {
       setStatus(`Error: ${err.message || String(err)}`);
@@ -77,6 +93,18 @@ export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps)
       setLoading(false);
     }
   };
+
+  // Read-only: the value being typed is compared against what the same budget guard
+  // in the backend requires, so the dialog never rewrites the setting itself.
+  const typedCtx = Number(numCtx);
+  const ctxWarning =
+    ctxNeed && Number.isFinite(typedCtx) && typedCtx > 0
+      ? typedCtx < ctxNeed.minimum_num_ctx
+        ? `At ${typedCtx} tokens the master resume and claims ledger cannot fit: generation stops with an error. Raise this to at least ${ctxNeed.minimum_num_ctx} tokens.`
+        : typedCtx < ctxNeed.full_prompt_num_ctx
+          ? `The master resume and claims ledger need ${ctxNeed.full_prompt_num_ctx} tokens to reach the model intact; below that the prompt is shortened.`
+          : ''
+      : '';
 
   const pullModel = async () => {
     if (!newModel.trim()) return;
@@ -211,6 +239,11 @@ export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps)
                 className="mt-1 w-full rounded border border-aether-border bg-aether-bg p-2 font-mono text-body text-aether-text"
               />
             </label>
+            {ctxWarning && (
+              <p className="rounded border border-aether-border bg-aether-bg p-2 text-meta text-aether-text-muted">
+                {ctxWarning}
+              </p>
+            )}
           </div>
         </section>
 

@@ -129,6 +129,7 @@ pub fn main() {
             skills::execute_skill,
             skills::list_skill_templates,
             skills::seed_default_skills,
+            skills::skill_context_requirement,
             fact_check::run_fact_check_pass,
             fact_check::get_fact_check_summary,
             typst_engine::compile_typst_pdf,

@@ -12,13 +12,12 @@
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
 use std::sync::atomic::{AtomicBool, Ordering};
 use rfd::FileDialog;
 use crate::AppState;
 use crate::db::get_db_connection;
-use crate::claims::CreateClaimRequest;
 use crate::resume_parser::{extract_resume_text, ResumeFormat};
 use crate::setup_wizard::parse_claims_from_resume;
 use uuid::Uuid;
@@ -580,7 +579,7 @@ pub async fn execute_apply_workflow(
         state.clone(),
     ).await;
 
-    match resume_result {
+    match resume_result.and_then(usable_document) {
         Ok(r) => result.resume_tailored = Some(r),
         Err(e) => {
             emit_stage(&app, "resume", "Tailor resume", "failed", Some(e.clone()));
@@ -609,7 +608,7 @@ pub async fn execute_apply_workflow(
         state.clone(),
     ).await;
 
-    match cover_result {
+    match cover_result.and_then(usable_document) {
         Ok(r) => result.cover_letter = Some(r),
         Err(e) => {
             emit_stage(&app, "letter", "Write cover letter", "failed", Some(e.clone()));
@@ -832,6 +831,24 @@ pub async fn execute_apply_workflow(
                         "the posting exceeded the {} byte prompt budget; its tail was omitted from generation",
                         crate::skills::MAX_JD_PROMPT_BYTES
                     ),
+                    blocking: false,
+                });
+            }
+            // The context window, not the posting cap, decided what the model read.
+            let prompt_trimmed = result
+                .resume_tailored
+                .as_ref()
+                .map(|skill| skill.prompt_trimmed)
+                .unwrap_or(false)
+                || result
+                    .cover_letter
+                    .as_ref()
+                    .map(|skill| skill.prompt_trimmed)
+                    .unwrap_or(false);
+            if prompt_trimmed {
+                report.findings.push(crate::guardrails::GuardrailFinding {
+                    code: "prompt_trimmed".to_string(),
+                    message: "the reference material was longer than the configured context window; the posting was shortened first and then the base resume, so the model may not have seen all of it".to_string(),
                     blocking: false,
                 });
             }
@@ -1135,7 +1152,7 @@ fn append_warning(slot: &mut Option<String>, message: String) {
 fn run_visual_qa(
     stem: &str,
     pdf_path: &str,
-    app_dir: &PathBuf,
+    app_dir: &Path,
     employer: &str,
     role: &str,
     app: &tauri::AppHandle,
@@ -1159,13 +1176,54 @@ fn run_visual_qa(
     Ok((raster, flags))
 }
 
+/// A skill result the pipeline cannot build on: the model returned nothing, or the
+/// skill reported failure. Treating either as a finished document is how a blank
+/// letter reached the PDF while the run reported success.
+fn unusable_document(result: &crate::skills::SkillExecutionResult) -> Option<String> {
+    if !result.success {
+        return Some(
+            result
+                .error_message
+                .clone()
+                .unwrap_or_else(|| "the skill reported failure".to_string()),
+        );
+    }
+    if result.markdown_output.trim().is_empty() {
+        return Some("the model returned an empty document".to_string());
+    }
+    None
+}
+
+/// Carry a result's own reason out as a stage failure, so the caller's `Err` arm
+/// reports what actually went wrong.
+fn usable_document(
+    result: crate::skills::SkillExecutionResult,
+) -> Result<crate::skills::SkillExecutionResult, String> {
+    match unusable_document(&result) {
+        Some(problem) => Err(problem),
+        None => Ok(result),
+    }
+}
+
+/// Nothing may be compiled from an empty document, whatever produced it.
+fn blank_document_problem(markdown: &str) -> Option<String> {
+    if markdown.trim().is_empty() {
+        Some("the document is empty; refusing to compile a blank PDF".to_string())
+    } else {
+        None
+    }
+}
+
 /// Write a generated document as Markdown and Typst, then compile it to PDF.
 fn compile_document(
     markdown: &str,
     stem: &str,
-    app_dir: &PathBuf,
+    app_dir: &Path,
     app: &tauri::AppHandle,
 ) -> Result<crate::typst_engine::CompileResult, String> {
+    if let Some(problem) = blank_document_problem(markdown) {
+        return Err(format!("{}: {}", stem, problem));
+    }
     let markdown = if stem == "resume" {
         crate::typst_engine::polish_resume_markdown(markdown)
     } else {
@@ -1313,7 +1371,7 @@ pub(crate) fn select_followup_candidates(
 
     let candidates: Vec<FollowupCandidate> = all
         .iter()
-        .filter(|candidate| candidate.days_ago.map_or(true, |ago| ago <= days as i64))
+        .filter(|candidate| candidate.days_ago.is_none_or(|ago| ago <= days as i64))
         .cloned()
         .collect();
     if !candidates.is_empty() {
@@ -2117,5 +2175,62 @@ mod followup_tests {
         assert!(note.contains("Old"), "{note}");
         assert!(note.contains("34 days"), "{note}");
         assert!(note.contains("/followup"), "{note}");
+    }
+}
+
+#[cfg(test)]
+mod unusable_document_tests {
+    use super::{blank_document_problem, unusable_document, usable_document};
+    use crate::skills::{SkillExecutionResult, TEMPLATE_VERSION};
+
+    fn result(markdown: &str, success: bool, message: Option<&str>) -> SkillExecutionResult {
+        SkillExecutionResult {
+            skill_id: "cover-letter".to_string(),
+            markdown_output: markdown.to_string(),
+            typst_path: None,
+            generation_time_ms: 0,
+            success,
+            error_message: message.map(str::to_string),
+            model: None,
+            model_digest: None,
+            template_version: TEMPLATE_VERSION,
+            untrusted_input_warning: None,
+            jd_truncated: false,
+            prompt_trimmed: false,
+            open_markers: Vec::new(),
+            usage: None,
+        }
+    }
+
+    #[test]
+    fn a_skill_result_without_a_document_fails_the_stage() {
+        // The empty-ledger result used to travel as a finished letter.
+        let failed = result(
+            "",
+            false,
+            Some("No confirmed claims found in ledger. Complete setup wizard first."),
+        );
+        assert_eq!(
+            unusable_document(&failed).as_deref(),
+            Some("No confirmed claims found in ledger. Complete setup wizard first.")
+        );
+        assert!(usable_document(failed).is_err());
+
+        // A "successful" result with no text is just as unusable.
+        let blank = result("   \n\t ", true, None);
+        assert_eq!(
+            unusable_document(&blank).as_deref(),
+            Some("the model returned an empty document")
+        );
+        assert!(usable_document(blank).is_err());
+
+        assert!(unusable_document(&result("Dear Hiring Team,", true, None)).is_none());
+    }
+
+    #[test]
+    fn a_blank_document_is_never_compiled() {
+        assert!(blank_document_problem("").is_some());
+        assert!(blank_document_problem("\r\n\t ").is_some());
+        assert!(blank_document_problem("Dear Hiring Team,").is_none());
     }
 }

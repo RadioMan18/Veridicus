@@ -189,7 +189,7 @@ pub fn is_grounded(text: &str, claims: &[Claim]) -> bool {
 pub fn cited_claim_ids(draft: &str, claims: &[Claim]) -> Vec<String> {
     let units: Vec<String> = draft
         .lines()
-        .flat_map(|line| line.split(|character| matches!(character, '.' | '!' | '?')))
+        .flat_map(|line| line.split(['.', '!', '?']))
         .map(str::trim)
         .filter(|unit| unit.len() >= 8)
         .map(str::to_string)
@@ -304,7 +304,7 @@ pub fn gap_named(draft: &str, requirement: &str) -> bool {
     let needed = if keywords.len() >= 3 { 2 } else { keywords.len() };
 
     draft_lower
-        .split(|character| matches!(character, '.' | '!' | '?' | '\n'))
+        .split(['.', '!', '?', '\n'])
         .any(|sentence| {
             let sentence = sentence.to_lowercase();
             let hits = keywords
@@ -697,7 +697,7 @@ fn ungrounded_resume_bullets(
 fn scope_findings(draft: &str, claims: &[Claim]) -> Vec<String> {
     let mut findings = Vec::new();
 
-    for sentence in draft.split(|character| matches!(character, '.' | '!' | '?' | '\n')) {
+    for sentence in draft.split(['.', '!', '?', '\n']) {
         let sentence = sentence.trim();
         if sentence.is_empty() {
             continue;
@@ -739,6 +739,9 @@ fn scope_findings(draft: &str, claims: &[Claim]) -> Vec<String> {
 }
 
 /// Evaluate one document against the active rules and the confirmed record.
+/// Test-only: the running app always evaluates through `evaluate_document_with_base`,
+/// so a line the master resume already states is never blocked as a hallucination.
+#[cfg(test)]
 pub fn evaluate_document(
     kind: &str,
     draft: &str,
@@ -763,6 +766,9 @@ pub fn evaluate_document(
 /// Evaluate a document that also knows the master resume it was tailored from.
 /// A line the master resume already states is reported as an advisory rather than
 /// a block, because the user's own resume is not a hallucination.
+// The eight arguments are the evaluation context itself; a params struct would only move
+// the same list one call outward.
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_document_with_base(
     kind: &str,
     draft: &str,
@@ -808,20 +814,18 @@ pub fn evaluate_document_with_base(
                     );
                 }
             }
-            "exact_wording" => {
-                if draft_lower.contains(&subject_lower) {
-                    let approved = rule.rule_text.trim();
-                    if !approved.is_empty() && !draft_lower.contains(&approved.to_lowercase()) {
-                        push(
-                            &mut report,
-                            "exact_wording",
-                            format!(
-                                "the approved wording for '{}' was altered: expected '{}'",
-                                subject, approved
-                            ),
-                            true,
-                        );
-                    }
+            "exact_wording" if draft_lower.contains(&subject_lower) => {
+                let approved = rule.rule_text.trim();
+                if !approved.is_empty() && !draft_lower.contains(&approved.to_lowercase()) {
+                    push(
+                        &mut report,
+                        "exact_wording",
+                        format!(
+                            "the approved wording for '{}' was altered: expected '{}'",
+                            subject, approved
+                        ),
+                        true,
+                    );
                 }
             }
             _ => {}
@@ -919,7 +923,7 @@ pub fn evaluate_document_with_base(
         // apply, so the weakness is reported here instead of passing silently.
         let base_normalized = normalize(base_resume.unwrap_or(""));
         let cites_evidence = draft
-            .split(|character| matches!(character, '.' | '!' | '?' | '\n'))
+            .split(['.', '!', '?', '\n'])
             .map(str::trim)
             .filter(|sentence| sentence.len() >= 20)
             .any(|sentence| {
@@ -931,6 +935,25 @@ pub fn evaluate_document_with_base(
                 &mut report,
                 "letter_evidence",
                 "the letter names no specific confirmed outcome; add one of the ledger's measured claims".to_string(),
+                false,
+            );
+        }
+
+        // The generation gate retries a thin letter once and then keeps an honest
+        // draft, so a letter under the template's floor can still ship: report it so
+        // the review screen says the document is short rather than implying it met
+        // the shape.
+        let word_count = draft.split_whitespace().count();
+        report.checks_run += 1;
+        if word_count < crate::skills::COVER_LETTER_MIN_WORDS {
+            push(
+                &mut report,
+                "letter_under_length",
+                format!(
+                    "the letter is {} words; the template asks for at least {} - expand it before sending",
+                    word_count,
+                    crate::skills::COVER_LETTER_MIN_WORDS
+                ),
                 false,
             );
         }
@@ -1876,6 +1899,34 @@ mod tests {
             .findings
             .iter()
             .any(|finding| finding.code == "role_company_mismatch"));
+    }
+
+    #[test]
+    fn a_thin_letter_is_reported_without_blocking() {
+        let report = evaluate_document(
+            COVER_LETTER,
+            "Acme needs an Engineer. I delivered platform work across twelve teams.",
+            &[claim("Delivered platform work across twelve teams")],
+            &[],
+            Some("Acme"),
+            Some("Engineer"),
+            &[],
+        );
+
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "letter_under_length")
+            .expect("a thin letter is reported");
+        assert!(!finding.blocking);
+        assert!(
+            finding
+                .message
+                .contains(&crate::skills::COVER_LETTER_MIN_WORDS.to_string()),
+            "{}",
+            finding.message
+        );
+        assert!(!report.blocking, "the finding is advisory only");
     }
 
     #[test]
