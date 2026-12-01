@@ -1,6 +1,6 @@
 {
   "name": "veridicus",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Veridicus Desktop — privacy-first job search OS with honesty guardrails",
   "type": "module",
   "scripts": {

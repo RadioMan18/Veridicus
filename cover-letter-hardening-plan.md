@@ -16,8 +16,7 @@ item below is currently uncovered by the suite.
 `cargo test --bin veridicus` → **235 passed, 0 failed** (210 baseline + 25 new),
 `cargo clippy --bin veridicus -- -D warnings` exits 0, `npm run build` succeeds and
 `npx vitest run` → 34 passed. The finding-by-finding review is done: all 17 findings are closed,
-none deferred (see Final closeout). The changelog, version bump and manual `/apply` run are
-still open.
+none deferred (see Final closeout). Only the manual `/apply` smoke run is still open.
 
 ---
 
@@ -395,10 +394,19 @@ with an icon and `role="alert"`.
 - [ ] Frontend build + unit tests green: `npm run build && npx vitest run`
 - [ ] Manual `/apply` smoke run recorded: happy path, no-company posting, empty ledger,
       retry-with-placeholder (expect first draft kept), low `num_ctx` (expect actionable error)
-- [ ] `CHANGELOG.md`: new `## [1.0.3]` section listing the user-visible fixes — blank-letter
+- [x] `CHANGELOG.md`: new `## [1.0.3]` section listing the user-visible fixes — blank-letter
       success, discarded honest first draft, unknown-recipient letterhead, missing contact
-      lines, template-refresh abort, legacy-workspace merge
-- [ ] Version bump in `package.json` and `src-tauri/Cargo.toml` to `1.0.3`
+      lines, template-refresh abort, legacy-workspace merge. It also records the 330-word floor
+      and the two Batch C reporting fixes (advisory coverage, provenance/error state), because
+      they ship in the same release.
+- [x] Version bump in `package.json` and `src-tauri/Cargo.toml` to `1.0.3` — bumped together with
+      every other file carrying the same number, so nothing disagrees: `package-lock.json` (root
+      and the workspace entry) and `src-tauri/tauri.conf.json`, which is the version the bundle
+      and about box report. No built asset embeds the version, so the dist output needs no
+      rebuild; `src-tauri/Cargo.lock` is gitignored in this repo but was updated locally, so
+      `cargo test --locked` still resolves. `README.md`,
+      `USER_GUIDE.md` and `docs/AI-SYSTEM-CARD.md` still say 1.0.2: they describe a published
+      release, so they move when 1.0.3 is actually released.
 - [x] Re-run the QA review checklist against the findings list and confirm 1–17 are closed or
       explicitly deferred (with a note on which and why). **Result: 17 closed, 0 deferred** — two
       closed with a stated limit (4, 7). The review's numbered list is not in this repo, so each
