@@ -1026,6 +1026,8 @@ pub async fn generate_interview_prep(
         serde_json::to_string_pretty(&prep).unwrap_or_default(),
     )
     .map_err(|error| format!("Failed to write interview-prep.json: {}", error))?;
+    // Kept beside the other documents, but the exports render from the stored
+    // prep on read, so a prep written before labels existed exports them too.
     fs::write(dir.join("interview-prep.md"), render_markdown(&prep))
         .map_err(|error| format!("Failed to write interview-prep.md: {}", error))?;
 
@@ -1033,27 +1035,91 @@ pub async fn generate_interview_prep(
     Ok(prep)
 }
 
-#[tauri::command]
-pub fn get_interview_prep(application_id: String) -> Result<InterviewPrep, String> {
-    let dir = application_dir(&application_id)?;
+fn read_prep(application_id: &str) -> Result<InterviewPrep, String> {
+    let dir = application_dir(application_id)?;
     let text = fs::read_to_string(dir.join("interview-prep.json"))
         .map_err(|_| "No interview prep has been generated for this application yet.".to_string())?;
     serde_json::from_str(&text).map_err(|error| format!("Failed to read interview prep: {}", error))
 }
 
-/// The saved markdown, for the palette's `/questions` and `/stories`.
+/// Fill the labels a prep written before 1.0.3 does not carry from the ledger
+/// that still holds the evidence. A label the prep already carries is left
+/// alone: the ledger may have moved on since, and the prep should print the
+/// evidence it cited rather than whatever the claim says today.
+fn fill_missing_labels(prep: &mut InterviewPrep, claims: &[Claim], gaps: &[GapInfo]) {
+    let claim_labels = |ids: &[String]| -> Vec<String> {
+        ids.iter()
+            .filter_map(|id| claims.iter().find(|claim| &claim.id == id))
+            .map(claim_label)
+            .collect()
+    };
+    let gap_labels = |ids: &[String]| -> Vec<String> {
+        ids.iter()
+            .filter_map(|id| gaps.iter().find(|gap| &gap.id == id))
+            .map(|gap| shorten(gap.requirement.clone()))
+            .collect()
+    };
+
+    for question in &mut prep.questions {
+        if question.claim_labels.is_empty() {
+            question.claim_labels = claim_labels(&question.claim_ids);
+        }
+        if question.gap_labels.is_empty() {
+            question.gap_labels = gap_labels(&question.gap_ids);
+        }
+    }
+    for story in &mut prep.stories {
+        if story.claim_labels.is_empty() {
+            story.claim_labels = claim_labels(&story.claim_ids);
+        }
+        if story.gap_labels.is_empty() {
+            story.gap_labels = gap_labels(&story.gap_ids);
+        }
+    }
+}
+
 #[tauri::command]
-pub fn get_interview_prep_markdown(application_id: String) -> Result<String, String> {
-    let dir = application_dir(&application_id)?;
-    fs::read_to_string(dir.join("interview-prep.md"))
-        .map_err(|_| "No interview prep has been generated for this application yet.".to_string())
+pub fn get_interview_prep(application_id: String) -> Result<InterviewPrep, String> {
+    read_prep(&application_id)
+}
+
+/// The prep's export, rendered from the stored prep and the ledger that holds
+/// its evidence rather than from the file written at generation time, because
+/// a prep written before 1.0.3 has no labels in it and that file prints the
+/// ids. When the ledger no longer holds a cited claim or gap, the export falls
+/// back to the ids the prep does carry rather than dropping the evidence line.
+///
+/// Both readers of the export — the palette's `/questions` and `/stories`, and
+/// the application pack — go through here, so the two print the same wording.
+pub(crate) fn render_export(
+    conn: Option<&rusqlite::Connection>,
+    application_id: &str,
+) -> Result<String, String> {
+    let mut prep = read_prep(application_id)?;
+    if let Some(conn) = conn {
+        let claims = fetch_confirmed_claims(conn).unwrap_or_default();
+        let gaps = load_gaps(conn, application_id).unwrap_or_default();
+        fill_missing_labels(&mut prep, &claims, &gaps);
+    }
+    Ok(render_markdown(&prep))
+}
+
+/// The prep as markdown, for the palette's `/questions` and `/stories`.
+#[tauri::command]
+pub fn get_interview_prep_markdown(
+    application_id: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let db_path = state.db_path.lock().unwrap().clone();
+    let conn = db_path.and_then(|path| get_db_connection(&path).ok());
+    render_export(conn.as_ref(), &application_id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        assemble_questions, assemble_stories, numeric_tokens, render_markdown, sync_gap_story_ids,
-        GapInfo, InterviewPrep, StarStory, StoryDraft, THEMES,
+        assemble_questions, assemble_stories, fill_missing_labels, numeric_tokens, render_markdown,
+        sync_gap_story_ids, GapInfo, InterviewPrep, StarStory, StoryDraft, THEMES,
     };
     use rusqlite::Connection;
     use crate::claims::Claim;
@@ -1394,9 +1460,49 @@ mod tests {
             "warnings": []
         }"#;
 
-        let prep: InterviewPrep = serde_json::from_str(stored).expect("old prep still parses");
+        let mut prep: InterviewPrep = serde_json::from_str(stored).expect("old prep still parses");
         assert!(prep.questions[0].claim_labels.is_empty());
         assert!(prep.questions[0].gap_labels.is_empty());
         assert!(render_markdown(&prep).contains("gap-1"));
+
+        // Read with the ledger open, the same prep prints what it cited.
+        fill_missing_labels(
+            &mut prep,
+            &[claim(PLANNING_CLAIM)],
+            &[gap("Own the reporting roadmap")],
+        );
+        let markdown = render_markdown(&prep);
+        assert!(markdown.contains("Own the reporting roadmap"), "{markdown}");
+        assert!(!markdown.contains("gap-1"), "{markdown}");
+    }
+
+    #[test]
+    fn a_stored_label_is_not_replaced_by_the_current_wording() {
+        let stored = format!(
+            r#"{{
+                "application_id": "app-1",
+                "employer": "Aurora",
+                "role": "L&D Lead",
+                "generated_at": "2026-11-08T00:00:00Z",
+                "model": null,
+                "model_digest": null,
+                "questions": [{{
+                    "question": "Walk me through how you cut planning time.",
+                    "group": "technical",
+                    "evidence": "A confirmed claim.",
+                    "claim_ids": ["claim-1"],
+                    "gap_ids": [],
+                    "claim_labels": ["{}"]
+                }}],
+                "stories": [],
+                "warnings": []
+            }}"#,
+            PLANNING_CLAIM
+        );
+        let mut prep: InterviewPrep = serde_json::from_str(&stored).expect("prep parses");
+
+        let reworded = claim("Reworded after the prep was generated");
+        fill_missing_labels(&mut prep, &[reworded], &[]);
+        assert_eq!(prep.questions[0].claim_labels, vec![PLANNING_CLAIM.to_string()]);
     }
 }
