@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/RadioMan18/veridicus/actions/workflows/ci.yml/badge.svg)](https://github.com/RadioMan18/veridicus/actions/workflows/ci.yml)
 
-**Current release: v1.0.3.** Windows installers are attached to the [releases page](https://github.com/RadioMan18/Veridicus/releases); the [changelog](CHANGELOG.md) says what changed.
+**Current release: [v1.0.3](https://github.com/RadioMan18/Veridicus/releases/tag/v1.0.3).** Windows installers are attached to that release; the [changelog](CHANGELOG.md) says what changed.
 
 Privacy-first job search OS with honesty guardrails. Veridicus is a Tauri 2 desktop application (Rust + React + TypeScript) that runs the whole application workflow — scrape a posting, tailor a resume and cover letter, compile PDFs, practice the interview, follow up — while only ever stating facts the candidate has verified.
 
