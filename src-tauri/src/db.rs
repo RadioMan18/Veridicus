@@ -380,7 +380,7 @@ pub async fn init_encrypted_database_cmd(
     let db_key = get_or_create_db_key(&db_path)?;
     let _wrapped_key = wrap_key_with_recovery(&db_key, &recovery_code).ok();
 
-    let _ = init_encrypted_database(&db_path, &db_key)
+    init_encrypted_database(&db_path, &db_key)
         .map_err(|e| format!("Failed to init DB: {}", e))?;
 
     *state.db_path.lock().unwrap() = Some(db_path.to_string_lossy().into_owned());

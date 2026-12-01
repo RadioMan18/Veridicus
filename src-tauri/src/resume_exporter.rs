@@ -5,7 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use tauri::AppHandle;
 
@@ -190,20 +189,17 @@ fn generate_docx_xml(markdown: &str) -> String {
             continue;
         }
 
-        if trimmed.starts_with("# ") {
-            let text = &trimmed[2..];
+        if let Some(text) = trimmed.strip_prefix("# ") {
             xml.push_str(&format!(
                 r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>{}</w:t></w:r></w:p>"#,
                 escape_xml(text)
             ));
-        } else if trimmed.starts_with("## ") {
-            let text = &trimmed[3..];
+        } else if let Some(text) = trimmed.strip_prefix("## ") {
             xml.push_str(&format!(
                 r#"<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>{}</w:t></w:r></w:p>"#,
                 escape_xml(text)
             ));
-        } else if trimmed.starts_with("- ") {
-            let text = &trimmed[2..];
+        } else if let Some(text) = trimmed.strip_prefix("- ") {
             xml.push_str(&format!(
                 r#"<w:p><w:pPr><w:pStyle w:val="ListParagraph"/></w:pPr><w:r><w:t>{}</w:t></w:r></w:p>"#,
                 escape_xml(&format!("• {}", text))
@@ -332,20 +328,17 @@ fn generate_odt_content_xml(markdown: &str) -> String {
             continue;
         }
 
-        if trimmed.starts_with("# ") {
-            let text = &trimmed[2..];
+        if let Some(text) = trimmed.strip_prefix("# ") {
             xml.push_str(&format!(
                 r#"<text:p text:style-name="Heading1">{}</text:p>"#,
                 escape_xml(text)
             ));
-        } else if trimmed.starts_with("## ") {
-            let text = &trimmed[3..];
+        } else if let Some(text) = trimmed.strip_prefix("## ") {
             xml.push_str(&format!(
                 r#"<text:p text:style-name="Heading2">{}</text:p>"#,
                 escape_xml(text)
             ));
-        } else if trimmed.starts_with("- ") {
-            let text = &trimmed[2..];
+        } else if let Some(text) = trimmed.strip_prefix("- ") {
             xml.push_str(&format!(
                 r#"<text:p text:style-name="List">{}</text:p>"#,
                 escape_xml(text)

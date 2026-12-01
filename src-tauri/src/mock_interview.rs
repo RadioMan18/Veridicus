@@ -434,15 +434,12 @@ fn session_record(
     date: &str,
 ) -> MockSessionRecord {
     let answered = scored.len();
-    let average = if answered == 0 {
-        0
-    } else {
-        scored
-            .iter()
-            .map(|(_, feedback)| feedback.overall as usize)
-            .sum::<usize>()
-            / answered
-    };
+    let average = scored
+        .iter()
+        .map(|(_, feedback)| feedback.overall as usize)
+        .sum::<usize>()
+        .checked_div(answered)
+        .unwrap_or(0);
     MockSessionRecord {
         application_id: application_id.map(str::to_string),
         date: date.to_string(),
@@ -1112,15 +1109,12 @@ pub(crate) fn render_debrief(
     next_steps: &[String],
 ) -> String {
     let answered = scored.len();
-    let average = if answered == 0 {
-        0
-    } else {
-        scored
-            .iter()
-            .map(|(_, feedback)| feedback.overall as usize)
-            .sum::<usize>()
-            / answered
-    };
+    let average = scored
+        .iter()
+        .map(|(_, feedback)| feedback.overall as usize)
+        .sum::<usize>()
+        .checked_div(answered)
+        .unwrap_or(0);
     let mode_label = if mode == MODE_SIMULATION {
         "Simulation"
     } else {

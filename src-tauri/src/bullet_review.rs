@@ -293,6 +293,7 @@ pub(crate) fn write_approved_wording(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn read_approved_wording(
     conn: &rusqlite::Connection,
     application_id: &str,

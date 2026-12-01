@@ -41,20 +41,6 @@ pub struct OllamaListResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OllamaPullRequest {
-    pub name: String,
-    pub insecure: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OllamaPullResponse {
-    pub status: String,
-    pub digest: Option<String>,
-    pub total: Option<u64>,
-    pub completed: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OllamaChatMessage {
     pub role: String,
     pub content: String,
@@ -376,23 +362,6 @@ pub fn generate_with_ollama_ctx(
         }
     }
     Err(last_err.unwrap_or_else(|| "Ollama generate request failed".to_string()))
-}
-
-/// Generation, executed off the async worker threads.
-pub async fn generate_with_ollama_async(
-    model: String,
-    prompt: String,
-    system: Option<String>,
-    temperature: Option<f64>,
-    max_tokens: Option<u32>,
-    format: Option<String>,
-    num_ctx: Option<u32>,
-) -> Result<OllamaGenerateResponse, String> {
-    tokio::task::spawn_blocking(move || {
-        generate_with_ollama_ctx(model, prompt, system, temperature, max_tokens, format, num_ctx)
-    })
-    .await
-    .map_err(|error| format!("Ollama generate task failed: {}", error))?
 }
 
 /// Resolve a model digest without blocking the async worker threads.

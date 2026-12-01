@@ -284,7 +284,7 @@ pub(crate) fn polish_resume_markdown(markdown: &str) -> String {
         }
 
         // Literal bullet glyphs become real Markdown list items.
-        let mut line = bullet_glyph.replace(trimmed, "- ").to_string();
+        let line = bullet_glyph.replace(trimmed, "- ").to_string();
 
         // Whole-line bold pseudo-headings become headings.
         if let Some(captures) = bold_only.captures(&line) {
@@ -317,7 +317,8 @@ pub(crate) fn polish_resume_markdown(markdown: &str) -> String {
             // A bold label heading a bullet is part of the resume voice the shipped
             // templates ask for, so it is kept as written.
             // Identical sentences under two employers read as fabrication; keep the first.
-            let comparable = bold_label.replace(&line[2..], "").to_string();
+            let body = line.strip_prefix("- ").unwrap_or(line.as_str());
+            let comparable = bold_label.replace(body, "");
             let key: String = comparable
                 .to_lowercase()
                 .chars()
@@ -365,7 +366,7 @@ fn separate_blocks(markdown: &str) -> String {
                 let previous_bullet =
                     previous.trim_start().starts_with("- ") || previous.trim_start().starts_with("+ ");
                 let continuation = line.starts_with("  ") && previous_bullet;
-                if !(current_bullet && previous_bullet) && !continuation {
+                if !(current_bullet && previous_bullet || continuation) {
                     output.push(String::new());
                 }
             }

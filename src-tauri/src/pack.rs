@@ -4,7 +4,6 @@
 //! copied from the approved artifacts, and a section that does not exist is
 //! named as missing with the command that produces it.
 
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use tauri::State;
@@ -113,10 +112,13 @@ fn core_competencies(resume: &str) -> Vec<String> {
 
 /// Assemble the pack from artifacts that already exist. No timestamp: the same
 /// artifact set must produce the same bytes.
+// Six artifact slots and their identity labels; bundling them into a struct would
+// only rename the arguments at every call site.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn assemble_pack(
     employer: &str,
     role: &str,
-    claims: &[Claim],
+    _claims: &[Claim],
     resume: Option<&str>,
     letter: Option<&str>,
     prep: Option<&str>,

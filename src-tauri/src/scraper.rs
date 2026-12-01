@@ -49,7 +49,7 @@ pub async fn scrape_job_page(url: String) -> Result<JobScrapeResult, String> {
     let noise_selectors = ["script", "style", "nav", "footer", "aside", "header", "form", "button", "input"];
     for selector_str in &noise_selectors {
         if let Ok(sel) = Selector::parse(selector_str) {
-            for element in document.select(&sel) {
+            for _element in document.select(&sel) {
                 // In scraper, we can't remove from the original document, so we filter during extraction
                 // We'll handle this by skipping these elements during text extraction
             }
@@ -268,7 +268,7 @@ fn company_from_url(url: &str) -> Option<String> {
 }
 
 fn pretty_company_name(slug: &str) -> String {
-    slug.split(|character: char| character == '-' || character == '_')
+    slug.split(['-', '_'])
         .filter(|part| !part.is_empty())
         .map(|part| {
             let mut characters = part.chars();
@@ -546,10 +546,8 @@ fn is_bold_label(element: scraper::ElementRef) -> bool {
 /// matches the same keywords as "What You'll Bring".
 fn normalize_label(text: &str) -> String {
     text.to_lowercase()
-        .replace('\u{2019}', "'")
-        .replace('\u{2018}', "'")
-        .replace('\u{201C}', "\"")
-        .replace('\u{201D}', "\"")
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .replace(['\u{201C}', '\u{201D}'], "\"")
         .replace('\u{00A0}', " ")
 }
 

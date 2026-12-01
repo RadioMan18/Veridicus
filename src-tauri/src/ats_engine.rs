@@ -218,7 +218,7 @@ impl ATSRules {
             for claim in summary_claims.iter().take(3) {
                 md.push_str(&format!("- {}\n", claim.confirmed_wording));
             }
-            md.push_str("\n");
+            md.push('\n');
         }
 
         // Experience section (reverse chronological)
@@ -231,7 +231,7 @@ impl ATSRules {
             for claim in exp_claims.iter() {
                 md.push_str(&format!("- {}\n", claim.confirmed_wording));
             }
-            md.push_str("\n");
+            md.push('\n');
         }
 
         // Skills section
@@ -244,7 +244,7 @@ impl ATSRules {
             for claim in skill_claims.iter() {
                 md.push_str(&format!("- {}\n", claim.confirmed_wording));
             }
-            md.push_str("\n");
+            md.push('\n');
         }
 
         // Certifications section
@@ -254,7 +254,7 @@ impl ATSRules {
             for claim in cert_claims.iter() {
                 md.push_str(&format!("- {}\n", claim.confirmed_wording));
             }
-            md.push_str("\n");
+            md.push('\n');
         }
 
         // No education section and no keyword block: the ledger carries no degree

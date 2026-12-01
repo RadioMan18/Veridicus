@@ -32,10 +32,7 @@ pub struct FactCheckReport {
 #[derive(Debug, Clone)]
 pub(crate) struct ExtractedMetric {
     pub raw: String,
-    pub normalized: String,
     pub qualifier: Option<String>,
-    pub start: usize,
-    pub end: usize,
 }
 
 /// Parse a single draft and run all fact-check passes.
@@ -202,16 +199,9 @@ pub(crate) fn extract_metrics(text: &str) -> Vec<ExtractedMetric> {
         if let Ok(re) = Regex::new(pattern_str) {
             for mat in re.find_iter(text) {
                 let raw = mat.as_str().to_string();
-                let normalized = raw.to_lowercase();
                 let qualifier = extract_qualifier(&raw);
 
-                metrics.push(ExtractedMetric {
-                    raw,
-                    normalized,
-                    qualifier,
-                    start: mat.start(),
-                    end: mat.end(),
-                });
+                metrics.push(ExtractedMetric { raw, qualifier });
             }
         }
     }
@@ -406,8 +396,6 @@ fn compute_ast_diff(draft_md: &str) -> Result<String, String> {
     let mut headings: usize = 0;
     let mut paragraphs: usize = 0;
     let mut lists: usize = 0;
-
-    let in_code_block: bool = draft_md.contains("```");
 
     for line in draft_md.lines() {
         let trimmed = line.trim();

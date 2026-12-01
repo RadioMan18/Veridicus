@@ -78,7 +78,7 @@ pub struct InterviewPrep {
 
 /// A story draft as the model returns it.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct StoryDraft {
+pub(crate) struct StoryDraft {
     #[serde(default)]
     theme: String,
     #[serde(default)]
@@ -263,7 +263,7 @@ fn claim_subject(claim: &Claim) -> Option<String> {
     let text = strip_label(raw);
     let cleaned = text
         .trim()
-        .trim_end_matches(|character: char| matches!(character, '.' | ';' | ',' | ':'))
+        .trim_end_matches(['.', ';', ',', ':'])
         .trim();
     if cleaned.is_empty() {
         return None;
@@ -275,7 +275,7 @@ fn claim_subject(claim: &Claim) -> Option<String> {
     }
 
     let sentences = cleaned
-        .split(|character: char| matches!(character, '.' | '!' | '?'))
+        .split(['.', '!', '?'])
         .filter(|sentence| sentence.split_whitespace().count() >= 3)
         .count();
     if sentences > 1 || cleaned.split_whitespace().count() > MAX_SUBJECT_WORDS {

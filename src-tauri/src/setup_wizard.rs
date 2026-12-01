@@ -472,7 +472,7 @@ pub fn parse_claims_from_resume(resume: &str) -> Vec<ClaimSuggestion> {
     let mut suggestions = Vec::new();
     let lines: Vec<&str> = resume.lines().collect();
 
-    for (_i, line) in lines.iter().enumerate() {
+    for line in &lines {
         let lower = line.to_lowercase();
 
         if lower.contains("year") && (lower.contains("experience") || lower.contains("worked") || lower.contains("employed")) {
@@ -518,6 +518,9 @@ pub fn parse_claims_from_resume(resume: &str) -> Vec<ClaimSuggestion> {
 }
 
 /// Summary of a ledger rebuild from the master resume.
+// Constructed by `rebuild_claims_from_master`, which only the `smoke_apply` bin target
+// calls; this target cannot see that use.
+#[allow(dead_code)]
 pub struct LedgerRebuild {
     pub removed: usize,
     pub inserted: usize,
@@ -534,6 +537,8 @@ pub struct LedgerRebuild {
 /// markup, and re-derives claims from it. Repaired claims are recorded with
 /// `verified_by = 'ledger-repair'` so the provenance of the confirmation is
 /// explicit rather than attributed to the user.
+// Called from `src/bin/smoke_apply.rs`, so this target reports it as unused.
+#[allow(dead_code)]
 pub fn rebuild_claims_from_master(
     conn: &rusqlite::Connection,
     master_path: Option<&std::path::Path>,

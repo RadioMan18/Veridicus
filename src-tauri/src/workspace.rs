@@ -183,10 +183,7 @@ pub fn get_workspace_status(state: State<'_, AppState>) -> Result<WorkspaceStatu
     let docs_dir = dirs::document_dir().ok_or("Failed to locate Documents folder")?;
     let workspace_root = docs_dir.join("Veridicus");
 
-    let git_active = match Repository::open(&workspace_root) {
-        Ok(_) => true,
-        Err(_) => false,
-    };
+    let git_active = Repository::open(&workspace_root).is_ok();
 
     let db_path = workspace_root.join("veridicus.db");
     *state.db_path.lock().unwrap() = Some(db_path.to_string_lossy().into_owned());

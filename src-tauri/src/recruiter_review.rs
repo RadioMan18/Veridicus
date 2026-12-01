@@ -14,7 +14,7 @@ use tauri::State;
 use crate::claims::Claim;
 use crate::db::get_db_connection;
 use crate::fact_check::verify_metrics;
-use crate::guardrails::{cited_claim_ids, fetch_confirmed_claims};
+use crate::guardrails::fetch_confirmed_claims;
 use crate::ollama::{chat_with_ollama_async, OllamaChatMessage};
 use crate::AppState;
 
@@ -583,6 +583,9 @@ fn render_markdown(review: &RecruiterReview) -> String {
     md
 }
 
+// The reviewer receives the full evidence set (posting, both documents, the ledger) plus
+// its model and context; bundling the strings into a struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn review_documents(
     employer: &str,
     role: &str,
@@ -596,12 +599,11 @@ pub(crate) async fn review_documents(
 ) -> Result<RecruiterReview, String> {
     let system = "You are a recruiter reviewing application materials against a fixed evidence set. \
 Never invent facts, numbers or company details. Return JSON only.";
-    let num_ctx = Some(
-        num_ctx
-            .unwrap_or(crate::ollama::DEFAULT_NUM_CTX)
-            .max(8_192),
-    );
-    let (jd_cap, doc_cap) = prompt_caps(num_ctx.unwrap_or(8_192));
+    let resolved_ctx = num_ctx
+        .unwrap_or(crate::ollama::DEFAULT_NUM_CTX)
+        .max(8_192);
+    let num_ctx = Some(resolved_ctx);
+    let (jd_cap, doc_cap) = prompt_caps(resolved_ctx);
     let mut attempts = 0;
     let mut last_problem = String::new();
     let mut correction: Option<String> = None;

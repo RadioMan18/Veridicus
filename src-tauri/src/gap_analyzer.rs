@@ -373,22 +373,21 @@ fn extract_requirements_fallback(jd_text: &str) -> Vec<LlmRequirementItem> {
 
     for line in jd_text.lines() {
         let lower = line.to_lowercase();
-        if lower.contains("experience")
+        let names_a_requirement = lower.contains("experience")
             || lower.contains("skill")
             || lower.contains("knowledge")
             || lower.contains("ability")
             || lower.contains("certification")
-            || lower.contains("familiarity")
-        {
-            if line.trim().len() > 10 && line.trim().len() < 200 {
-                requirements.push(LlmRequirementItem {
-                    description: line.trim().to_string(),
-                    tier: "must_have".to_string(),
-                    rationale: None,
-                    cv_focus: String::new(),
-                    cover_letter_point: String::new(),
-                });
-            }
+            || lower.contains("familiarity");
+        let usable_length = line.trim().len() > 10 && line.trim().len() < 200;
+        if names_a_requirement && usable_length {
+            requirements.push(LlmRequirementItem {
+                description: line.trim().to_string(),
+                tier: "must_have".to_string(),
+                rationale: None,
+                cv_focus: String::new(),
+                cover_letter_point: String::new(),
+            });
         }
     }
 

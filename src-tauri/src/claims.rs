@@ -169,7 +169,7 @@ fn load_claim(conn: &Connection, id: &str) -> Result<Claim, String> {
         "SELECT id, statement, evidence_source, confirmed_wording, scope, category, status, last_confirmed_at, evidence_type, evidence_sha256, verified_by
          FROM claims WHERE id = ?1",
         params![id],
-        |row| row_to_claim(row),
+        row_to_claim,
     )
     .map_err(|e| format!("Claim not found: {}", e))
 }
@@ -239,7 +239,7 @@ pub fn list_claims(
          FROM claims ORDER BY last_confirmed_at DESC"
     ).map_err(|e| format!("Failed to prepare statement: {}", e))?;
 
-    let claims = stmt.query_map([], |row| row_to_claim(row))
+    let claims = stmt.query_map([], row_to_claim)
         .map_err(|e| format!("Failed to query claims: {}", e))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to collect claims: {}", e))?;
@@ -326,7 +326,7 @@ pub fn verify_claim_evidence(
          FROM claims ORDER BY last_confirmed_at DESC"
     ).map_err(|e| format!("Failed to prepare claim integrity query: {}", e))?;
 
-    let claims = stmt.query_map([], |row| row_to_claim(row))
+    let claims = stmt.query_map([], row_to_claim)
         .map_err(|e| format!("Failed to query claims: {}", e))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to collect claims: {}", e))?;
@@ -395,7 +395,7 @@ pub fn list_rules(
          FROM rules ORDER BY kind, subject"
     ).map_err(|e| format!("Failed to prepare statement: {}", e))?;
 
-    let rules = stmt.query_map([], |row| row_to_rule(row))
+    let rules = stmt.query_map([], row_to_rule)
         .map_err(|e| format!("Failed to query rules: {}", e))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to collect rules: {}", e))?;
@@ -423,7 +423,7 @@ pub fn update_rule(
     ] {
         if let Some(v) = val {
             if !params_vec.is_empty() {
-                query.push_str(",");
+                query.push(',');
             }
             query.push_str(&format!(" {} = ?", field));
             params_vec.push(v.to_string());
@@ -431,7 +431,7 @@ pub fn update_rule(
     }
     if let Some(active) = request.active {
         if !params_vec.is_empty() {
-            query.push_str(",");
+            query.push(',');
         }
         query.push_str(" active = ?");
         params_vec.push(if active { "1" } else { "0" }.to_string());
@@ -458,7 +458,7 @@ pub fn get_rule(
         "SELECT id, kind, subject, rule_text, applies_to, source, active
          FROM rules WHERE id = ?1",
         params![id],
-        |row| row_to_rule(row),
+        row_to_rule,
     ).map_err(|e| format!("Rule not found: {}", e))?;
 
     Ok(rule)
@@ -488,7 +488,7 @@ pub fn get_presentation_rules(
          FROM rules WHERE kind = 'presentation' ORDER BY subject"
     ).map_err(|e| format!("Failed to prepare statement: {}", e))?;
 
-    let rules = stmt.query_map([], |row| row_to_rule(row))
+    let rules = stmt.query_map([], row_to_rule)
         .map_err(|e| format!("Failed to query rules: {}", e))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to collect rules: {}", e))?;
