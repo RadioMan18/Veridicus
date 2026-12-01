@@ -2197,6 +2197,7 @@ mod unusable_document_tests {
             untrusted_input_warning: None,
             jd_truncated: false,
             prompt_trimmed: false,
+            template_notice: None,
             open_markers: Vec::new(),
             usage: None,
         }

@@ -882,13 +882,26 @@ pub fn evaluate_document_with_base(
         }
 
         for (label, value) in [("employer", employer), ("role", role)] {
+            let value = value.map(str::trim).filter(|value| {
+                !value.is_empty()
+                    && !value.eq_ignore_ascii_case("unknown")
+                    && !value.eq_ignore_ascii_case("unknown company")
+            });
             let Some(value) = value else {
+                // The posting named no employer, which is why the letter opens generically.
+                // Saying so is the review screen's only clue that the greeting is on purpose.
+                if label == "employer" {
+                    report.checks_run += 1;
+                    push(
+                        &mut report,
+                        "employer_not_identified",
+                        "the posting did not identify the employer, so the letter addresses a generic hiring team"
+                            .to_string(),
+                        false,
+                    );
+                }
                 continue;
             };
-            let value = value.trim();
-            if value.is_empty() || value.eq_ignore_ascii_case("unknown") {
-                continue;
-            }
             report.checks_run += 1;
             if !mentions_value(draft, value) {
                 push(

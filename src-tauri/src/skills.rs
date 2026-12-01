@@ -54,6 +54,10 @@ pub struct SkillExecutionResult {
     /// reference material the model saw.
     #[serde(default)]
     pub prompt_trimmed: bool,
+    /// Set when the shipped templates could not be refreshed, or when an edited one was
+    /// upgraded and the previous copy was kept, so the change is visible afterwards.
+    #[serde(default)]
+    pub template_notice: Option<String>,
     /// Open fact markers the prompt warned the model about, as `claim: markers`.
     #[serde(default)]
     pub open_markers: Vec<String>,
@@ -375,40 +379,101 @@ If no confirmed claim supports a bullet, leave its rewrite empty instead of inve
 Return only JSON with a bullets array; each entry has an original key and a rewrite key, one entry per input bullet, in input order.
 "#;
 
+/// What a refresh did, so the caller can tell the user instead of rewriting an edited
+/// template silently, and a generation can report a refresh that could not happen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplateRefresh {
+    /// Files written: templates created plus legacy ones upgraded.
+    pub written: usize,
+    /// Upgrades that kept the previous copy, as the template id and its backup name.
+    pub upgraded: Vec<(String, String)>,
+    /// Templates left untouched because the file is read-only, to refresh next launch.
+    pub skipped_read_only: Vec<String>,
+}
+
 /// Create missing shipped templates and upgrade legacy ones, keeping a backup of
-/// whatever was on disk. Returns how many files were written.
-pub fn ensure_default_skill_templates(workspace_root: &Path) -> Result<usize, String> {
+/// whatever was on disk. A template already at the shipped version is never touched,
+/// and a read-only one is skipped rather than forced.
+pub fn ensure_default_skill_templates(workspace_root: &Path) -> Result<TemplateRefresh, String> {
     let skills_dir = workspace_root.join(".veridicus").join("skills");
     fs::create_dir_all(&skills_dir).map_err(|e| format!("Failed to create skills dir: {}", e))?;
 
-    let mut written = 0;
+    let mut refresh = TemplateRefresh::default();
     for (id, content) in default_skill_templates() {
         let path = skills_dir.join(format!("{}.md", id));
-        match fs::read_to_string(&path) {
+        let existing = match fs::read_to_string(&path) {
             Err(_) => {
                 fs::write(&path, content)
                     .map_err(|e| format!("Failed to write skill template {}: {}", id, e))?;
-                written += 1;
+                refresh.written += 1;
+                continue;
             }
-            Ok(existing) => {
-                let version = template_version_of(&existing);
-                if version >= TEMPLATE_VERSION {
-                    continue;
-                }
-                let backup = skills_dir.join(format!("{}.md.v{}.bak", id, version));
-                if !backup.exists() {
-                    fs::write(&backup, &existing).map_err(|e| {
-                        format!("Failed to back up skill template {}: {}", id, e)
-                    })?;
-                }
-                fs::write(&path, content)
-                    .map_err(|e| format!("Failed to upgrade skill template {}: {}", id, e))?;
-                written += 1;
-            }
+            Ok(existing) => existing,
+        };
+        let version = template_version_of(&existing);
+        if version >= TEMPLATE_VERSION {
+            continue;
         }
+        // A locked or read-only file is the OneDrive path: leave it for the next launch
+        // instead of failing a run that only wanted to load it.
+        if fs::metadata(&path)
+            .map(|metadata| metadata.permissions().readonly())
+            .unwrap_or(false)
+        {
+            refresh.skipped_read_only.push(id.to_string());
+            continue;
+        }
+        let backup_name = format!("{}.md.v{}.bak", id, version);
+        let backup = skills_dir.join(&backup_name);
+        if !backup.exists() {
+            fs::write(&backup, &existing)
+                .map_err(|e| format!("Failed to back up skill template {}: {}", id, e))?;
+        }
+        fs::write(&path, content)
+            .map_err(|e| format!("Failed to upgrade skill template {}: {}", id, e))?;
+        refresh.written += 1;
+        refresh.upgraded.push((id.to_string(), backup_name));
     }
 
-    Ok(written)
+    Ok(refresh)
+}
+
+/// Refresh the shipped templates best-effort: a workspace whose skills directory is
+/// locked (OneDrive, a read-only file) must not stop a generation that already has a
+/// loadable template on disk. Returns the notice to carry into the review record.
+fn refresh_templates_best_effort(
+    workspace_root: &Path,
+    refresh: impl FnOnce(&Path) -> Result<TemplateRefresh, String>,
+) -> Option<String> {
+    match refresh(workspace_root) {
+        Ok(refresh) => template_refresh_notice(&refresh),
+        Err(error) => Some(format!(
+            "the skill templates could not be refreshed ({}); generation used the copy already on disk",
+            error
+        )),
+    }
+}
+
+/// The one-line explanation of a refresh, or nothing when it had nothing to say.
+fn template_refresh_notice(refresh: &TemplateRefresh) -> Option<String> {
+    let mut lines = Vec::new();
+    for (id, backup) in &refresh.upgraded {
+        lines.push(format!(
+            "your edited {} template was upgraded; the previous copy is at {}",
+            id, backup
+        ));
+    }
+    if !refresh.skipped_read_only.is_empty() {
+        lines.push(format!(
+            "{} could not be upgraded because the file is read-only and will be refreshed on the next launch",
+            refresh.skipped_read_only.join(", ")
+        ));
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("; "))
+    }
 }
 
 /// A document cannot be grounded without the ledger, so an empty one stops the
@@ -1782,14 +1847,18 @@ pub(crate) fn repair_resume_structure(output: &str, master_resume: &str) -> Stri
 }
 
 /// The candidate's name and contact lines, taken from the top of the base resume.
+/// The letterhead is the resume's first non-empty block: the name, whether it is a
+/// level-1 heading or a bold/plain first line, then up to three contact lines. Reading
+/// both name shapes through the same scan is what keeps `**Jane Q. Public**` from
+/// losing the e-mail and phone that follow it.
 fn candidate_identity(master_resume: &str) -> (Option<String>, Vec<String>) {
     let mut name: Option<String> = None;
     let mut contact: Vec<String> = Vec::new();
     for line in master_resume.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
-            if !contact.is_empty() {
-                break;
+            if name.is_some() || !contact.is_empty() {
+                break; // the letterhead is the first block, not the whole document
             }
             continue;
         }
@@ -1803,38 +1872,45 @@ fn candidate_identity(master_resume: &str) -> (Option<String>, Vec<String>) {
         if trimmed.starts_with('#') {
             break;
         }
-        if name.is_some() && contact.len() < 3 {
-            contact.push(trimmed.to_string());
-        }
-    }
-
-    // Some base resumes open with a plain or bold name instead of a level-1 heading.
-    if name.is_none() {
-        for line in master_resume.lines() {
-            let candidate = line
-                .trim()
-                .trim_start_matches('#')
-                .trim()
-                .trim_matches('*')
-                .trim_matches('_')
-                .trim();
-            if candidate.is_empty()
-                || candidate.len() > 60
-                || candidate.contains('@')
-                || candidate.chars().any(|character| character.is_ascii_digit())
-            {
+        if name.is_none() {
+            if let Some(candidate) = plain_name(trimmed) {
+                name = Some(candidate);
                 continue;
             }
-            if candidate.split_whitespace().count() >= 2
-                && candidate.chars().any(|character| character.is_alphabetic())
-            {
-                name = Some(candidate.to_string());
-                break;
-            }
         }
+        if contact.len() >= 3 {
+            break;
+        }
+        contact.push(trimmed.to_string());
+    }
+
+    // A first block that holds only contact details still has a name further down.
+    if name.is_none() {
+        name = master_resume.lines().find_map(|line| plain_name(line.trim()));
     }
 
     (name, contact)
+}
+
+/// A line that reads as a person's name: short, alphabetic, at least two words, and
+/// free of the punctuation a contact line carries.
+fn plain_name(line: &str) -> Option<String> {
+    let candidate = line
+        .trim_start_matches('#')
+        .trim()
+        .trim_matches('*')
+        .trim_matches('_')
+        .trim();
+    if candidate.is_empty()
+        || candidate.len() > 60
+        || candidate.contains('@')
+        || candidate.chars().any(|character| character.is_ascii_digit())
+        || candidate.split_whitespace().count() < 2
+        || !candidate.chars().any(|character| character.is_alphabetic())
+    {
+        return None;
+    }
+    Some(candidate.to_string())
 }
 
 const SIGN_OFFS: [&str; 6] = [
@@ -1882,11 +1958,43 @@ fn strip_leading_heading(body: &str) -> String {
     rest.to_string()
 }
 
-/// Split a leading 'Dear ...' line off the body.
+/// Openers a letter may greet with. Anything else is the model's first sentence, which
+/// the composer leaves in the body rather than printing as a greeting.
+const SALUTATION_OPENERS: [&str; 4] = ["dear ", "hello ", "hi ", "to the "];
+
+/// A first line that reads as a greeting: a recognised opener, no closing sentence
+/// punctuation, and short enough to greet with (a long one still counts, to 120 chars).
+fn looks_like_salutation(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    if line.len() > 120 || !SALUTATION_OPENERS.iter().any(|opener| lower.starts_with(opener)) {
+        return false;
+    }
+    let bare = line.trim_end_matches([',', ':']).trim_end();
+    !bare.ends_with(['.', '!', '?'])
+}
+
+/// True when the opening line begins with a greeting word, whether or not the rest of
+/// the line reads as a greeting. `Hi there, I am writing…` opens a letter too, so the
+/// composer must not print a second greeting in front of it.
+fn opens_with_greeting(text: &str) -> bool {
+    let first_line = text.trim_start().split('\n').next().unwrap_or("").trim();
+    let lower = first_line.to_lowercase();
+    if lower.starts_with("to the ") {
+        return true;
+    }
+    let first_word = lower.split_whitespace().next().unwrap_or("");
+    matches!(
+        first_word.trim_end_matches([',', ':', '.', '!']),
+        "dear" | "hello" | "hi"
+    )
+}
+
+/// Split a leading greeting off the body, keeping its punctuation: a greeting that
+/// survives `looks_like_salutation` is printed once, exactly as the model wrote it.
 fn take_salutation(body: &str) -> (Option<String>, String) {
     let rest = body.trim_start();
     let first = rest.split('\n').next().unwrap_or("").trim();
-    if first.len() <= 80 && first.to_lowercase().starts_with("dear ") {
+    if looks_like_salutation(first) {
         let remainder = rest[first.len()..].trim_start().to_string();
         return (Some(first.to_string()), remainder);
     }
@@ -1915,6 +2023,17 @@ fn salutation_names_employer(salutation: &str, employer: &str) -> bool {
         .all(|word| word.len() < 3 || salutation_lower.contains(word))
 }
 
+/// Placeholder identities must not be printed as a recipient: the metadata resolver
+/// stores `Unknown`, the scraper writes `Unknown Company`, and a caller may pass an
+/// empty string. All three mean the posting did not name it.
+fn identified_value(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| {
+        !value.is_empty()
+            && !value.eq_ignore_ascii_case("unknown")
+            && !value.eq_ignore_ascii_case("unknown company")
+    })
+}
+
 /// Give the model's argument the furniture of a business letter: letterhead
 /// (name and contact), date, recipient block, salutation and a signature block
 /// whose lines cannot collapse into one.
@@ -1932,17 +2051,27 @@ pub(crate) fn compose_cover_letter(
     };
     let cleaned = strip_leading_heading(&signed_body);
     let (salutation, body) = take_salutation(&cleaned);
-    let employer = employer.map(str::trim).filter(|value| !value.is_empty());
-    let role = role.map(str::trim).filter(|value| !value.is_empty());
+    let employer = identified_value(employer);
+    let role = identified_value(role);
+    // A first line that opens with a greeting word but reads as prose - "Hi there, I am
+    // writing to apply" - is still the model's own opening. Prefixing "Dear Hiring Team,"
+    // to it would print two greetings, so that line stands on its own.
+    let model_already_greeted = salutation.is_none() && opens_with_greeting(&body);
     // The header is the one place the employer must be right, so a salutation that
     // names a different company is replaced rather than shipped.
-    let salutation = match (salutation, employer) {
-        (Some(existing), Some(employer)) if !salutation_names_employer(&existing, employer) => {
-            format!("Dear {} Hiring Team,", employer)
-        }
-        (Some(existing), _) => existing,
-        (None, Some(employer)) => format!("Dear {} Hiring Team,", employer),
-        (None, None) => "Dear Hiring Team,".to_string(),
+    let salutation = if model_already_greeted {
+        None
+    } else {
+        Some(match (salutation, employer) {
+            (Some(existing), Some(employer))
+                if !salutation_names_employer(&existing, employer) =>
+            {
+                format!("Dear {} Hiring Team,", employer)
+            }
+            (Some(existing), _) => existing,
+            (None, Some(employer)) => format!("Dear {} Hiring Team,", employer),
+            (None, None) => "Dear Hiring Team,".to_string(),
+        })
     };
 
     let mut blocks: Vec<String> = Vec::new();
@@ -1966,7 +2095,9 @@ pub(crate) fn compose_cover_letter(
         (None, Some(employer)) => blocks.push(format!("**{}**", employer)),
         (None, None) => {}
     }
-    blocks.push(salutation);
+    if let Some(salutation) = salutation {
+        blocks.push(salutation);
+    }
     if !body.trim().is_empty() {
         blocks.push(body.trim().to_string());
     }
@@ -2133,7 +2264,7 @@ pub async fn execute_skill(
     // 4. Load skill template
     let docs_dir = dirs::document_dir().ok_or("Failed to locate Documents folder")?;
     let workspace_root = docs_dir.join("Veridicus");
-    ensure_default_skill_templates(&workspace_root)?;
+    let template_notice = refresh_templates_best_effort(&workspace_root, ensure_default_skill_templates);
     let skill = load_skill_template(&input.skill_id, &workspace_root)?;
 
     // 5. Determine the model: the template may pin one; otherwise the caller decides.
@@ -2392,6 +2523,7 @@ pub async fn execute_skill(
         model: Some(model_name),
         model_digest,
         template_version: TEMPLATE_VERSION,
+        template_notice,
         untrusted_input_warning,
         jd_truncated,
         prompt_trimmed,
@@ -2454,7 +2586,7 @@ pub fn list_skill_templates() -> Result<Vec<SkillTemplate>, String> {
 #[tauri::command]
 pub fn seed_default_skills() -> Result<usize, String> {
     let docs_dir = dirs::document_dir().ok_or("Failed to locate Documents folder")?;
-    ensure_default_skill_templates(&docs_dir.join("Veridicus"))
+    ensure_default_skill_templates(&docs_dir.join("Veridicus")).map(|refresh| refresh.written)
 }
 
 #[cfg(test)]
@@ -2788,8 +2920,7 @@ mod tests {
 #[cfg(test)]
 mod grounding_tests {
     use super::{
-        cover_letter_problem, generated_document_problem, letter_draft_to_keep,
-        letter_grounding_problem, Claim,
+        cover_letter_problem, letter_draft_to_keep, letter_grounding_problem, Claim,
     };
 
     fn claim(wording: &str) -> Claim {
@@ -2914,8 +3045,8 @@ mod grounding_tests {
 mod template_tests {
     use super::{
         assemble_guardrailed_prompt, default_skill_templates, ensure_default_skill_templates,
-        load_skill_template, split_frontmatter, template_version_of, SkillTemplate,
-        TEMPLATE_VERSION,
+        load_skill_template, refresh_templates_best_effort, split_frontmatter, template_version_of,
+        SkillTemplate, TEMPLATE_VERSION,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -3003,7 +3134,7 @@ mod template_tests {
     #[test]
     fn seeded_templates_are_written_then_upgraded_once_with_a_backup() {
         let root = unique_workspace("seed");
-        assert_eq!(ensure_default_skill_templates(&root).unwrap(), 3);
+        assert_eq!(ensure_default_skill_templates(&root).unwrap().written, 3);
 
         let dir = root.join(".veridicus").join("skills");
         assert_eq!(
@@ -3012,7 +3143,13 @@ mod template_tests {
         );
 
         fs::write(dir.join("cover-letter.md"), "LEGACY BODY WITH PLACEHOLDERS").unwrap();
-        assert_eq!(ensure_default_skill_templates(&root).unwrap(), 1);
+        let upgraded = ensure_default_skill_templates(&root).unwrap();
+        assert_eq!(upgraded.written, 1);
+        assert_eq!(
+            upgraded.upgraded,
+            vec![("cover-letter".to_string(), "cover-letter.md.v0.bak".to_string())],
+            "the backup path is reported, not just written"
+        );
         assert!(fs::read_to_string(dir.join("cover-letter.md"))
             .unwrap()
             .contains("350 to 480"));
@@ -3021,7 +3158,27 @@ mod template_tests {
             "LEGACY BODY WITH PLACEHOLDERS"
         );
 
-        assert_eq!(ensure_default_skill_templates(&root).unwrap(), 0);
+        assert_eq!(ensure_default_skill_templates(&root).unwrap().written, 0);
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_template_refresh_failure_still_loads_the_existing_template() {
+        let root = unique_workspace("refresh-failure");
+        ensure_default_skill_templates(&root).expect("seed the shipped templates");
+
+        // The OneDrive/locked-file path: the refresh cannot write at all, but the
+        // template this run needs is already on disk.
+        let notice = refresh_templates_best_effort(&root, |_| {
+            Err("Access is denied. (os error 5)".to_string())
+        })
+        .expect("the failure becomes a notice, not an error");
+        assert!(notice.contains("Access is denied"), "{}", notice);
+        assert!(notice.contains("already on disk"), "{}", notice);
+
+        let skill = load_skill_template("cover-letter", &root).expect("the template on disk loads");
+        assert!(!skill.system_prompt.is_empty());
 
         fs::remove_dir_all(&root).ok();
     }
@@ -3190,6 +3347,74 @@ mod document_shape_tests {
             "{repaired}"
         );
         assert_eq!(resume_structure_problem(&repaired, MASTER), None);
+    }
+
+    #[test]
+    fn an_unknown_employer_is_not_printed_as_the_recipient() {
+        let letter =
+            compose_cover_letter("I cut costs.", MASTER, Some("Unknown"), Some("Learning Lead"));
+        assert!(!letter.contains("Unknown"), "{letter}");
+        assert!(!letter.contains("Unknown Hiring Team"), "{letter}");
+        assert!(letter.contains("Dear Hiring Team,"), "{letter}");
+        // The role is known, so the recipient block keeps it and drops the employer.
+        assert!(letter.contains("**Learning Lead**"), "{letter}");
+
+        // Every placeholder the resolver or the scraper can produce means the same thing.
+        for placeholder in ["Unknown Company", "", "  "] {
+            let letter = compose_cover_letter("I cut costs.", MASTER, Some(placeholder), None);
+            assert!(
+                letter.contains("Dear Hiring Team,"),
+                "{placeholder:?}: {letter}"
+            );
+            // Only the letterhead's name line is bold; no recipient block was added.
+            assert_eq!(letter.matches("**").count(), 2, "{placeholder:?}: {letter}");
+        }
+    }
+
+    #[test]
+    fn a_bold_named_master_resume_keeps_its_contact_lines() {
+        let master = "**Jane Q. Public**\njane@example.com | 555-0142\nlinkedin.com/in/jane-public\n\n## Experience\n### Engineer, Acme (2019 - 2023)\n- Cut costs.\n";
+        let letter = compose_cover_letter("I cut costs.", master, Some("Acme"), Some("Engineer"));
+        assert!(letter.starts_with("**JANE Q. PUBLIC**"), "{letter}");
+        assert!(letter.contains("jane@example.com | 555-0142"), "{letter}");
+        assert!(letter.contains("linkedin.com/in/jane-public"), "{letter}");
+        assert!(letter.ends_with("Sincerely,\n\nJane Q. Public"), "{letter}");
+    }
+
+    #[test]
+    fn a_hello_salutation_is_not_duplicated() {
+        let body = "Hello Acme team,\n\nI cut reporting costs by 12%.";
+        let letter = compose_cover_letter(body, MASTER, Some("Acme"), None);
+        assert_eq!(letter.matches("Hello Acme team,").count(), 1, "{letter}");
+        assert!(!letter.contains("Dear Acme Hiring Team"), "{letter}");
+    }
+
+    #[test]
+    fn a_long_dear_salutation_is_still_recognised() {
+        let greeting =
+            "Dear Members of the Learning and Development Hiring Committee for the Consultant role,";
+        assert!(greeting.len() <= 120, "{greeting}");
+        let body = format!("{}\n\nI cut reporting costs by 12%.", greeting);
+        // No employer to check against: the model's own greeting is kept as written.
+        let letter = compose_cover_letter(&body, MASTER, None, None);
+        assert_eq!(letter.matches(greeting).count(), 1, "{letter}");
+        assert!(!letter.contains("Dear Hiring Team"), "{letter}");
+    }
+
+    #[test]
+    fn a_prose_opening_that_starts_with_a_greeting_word_is_not_greeted_twice() {
+        let body = "Hi there, I am writing to apply for this role.";
+        let letter = compose_cover_letter(body, MASTER, None, None);
+        // The model's own opening stands: prefixing "Dear Hiring Team," to it would
+        // print two greetings in one letter.
+        assert!(!letter.contains("Dear Hiring Team"), "{letter}");
+        assert_eq!(letter.matches("Hi there").count(), 1, "{letter}");
+        assert!(letter.contains("I am writing to apply for this role."), "{letter}");
+
+        // A greeting word that really opens a greeting is still taken as one.
+        let letter = compose_cover_letter("Hi Acme team,\n\nI cut costs.", MASTER, Some("Acme"), None);
+        assert_eq!(letter.matches("Hi Acme team,").count(), 1, "{letter}");
+        assert!(!letter.contains("Dear Hiring Team"), "{letter}");
     }
 
     #[test]

@@ -12,9 +12,9 @@ item below is currently uncovered by the suite.
 - **Line references** are from the review and will drift as edits land — treat them as
   anchors, re-locate by symbol name.
 
-**Status (Batch A):** WP-1, WP-2 and WP-3 are implemented and the suite is green:
-`cargo test --bin veridicus` → **226 passed, 0 failed** (210 baseline + 16 new). Batches B/C are
-not started.
+**Status (Batches A and B):** WP-1 to WP-5 are implemented and the suite is green:
+`cargo test --bin veridicus` → **234 passed, 0 failed** (210 baseline + 24 new), and
+`cargo clippy --bin veridicus -- -D warnings` exits 0. Batch C is not started.
 
 ---
 
@@ -52,8 +52,8 @@ second contributor.
 | WP-1 Generation contract & failure surfacing | 1, 12, 15 | ✅ Done (Batch A) | 4 |
 | WP-2 Draft-selection gate | 2, 6, 10, 13, 14, 16 | ✅ Done (Batch A) | 7 |
 | WP-3 Prompt budget vs `num_ctx` | 4 | ✅ Done (Batch A) | 4 |
-| WP-4 Letter furniture & recipient | 3, 5, 9 | ☐ Not started | 0 |
-| WP-5 Template & workspace robustness | 7, 8 | ☐ Not started | 0 |
+| WP-4 Letter furniture & recipient | 3, 5, 9 | ✅ Done (Batch B) | 5 |
+| WP-5 Template & workspace robustness | 7, 8 | ✅ Done (Batch B) | 3 |
 | WP-6 Reporting & UI accuracy | 11, 17 | ☐ Not started | 0 |
 
 ---
@@ -243,21 +243,29 @@ That case reports `prompt_trimmed` instead of failing, which is the honest outco
 **Why here:** these never *fail* the apply, so they are safe to land after the gate is fixed —
 but they are the defects most likely to embarrass a user who actually sends the letter.
 
-- [ ] Never render an unknown recipient (`skills.rs:1523-1535` + `orchestrator.rs:1108-1116`):
+- [x] Never render an unknown recipient (`skills.rs:1523-1535` + `orchestrator.rs:1108-1116`):
       treat `Unknown`, `Unknown Company`, empty, and the scraper sentinel as "no employer".
       When absent: omit the `**role**` / `**employer**` block and use `Dear Hiring Team,` —
       matching the template's own "omit it instead of guessing" rule. Do not let the guardrail
       keep silently skipping `unknown`; make it a non-blocking finding
       (`employer_not_identified`) so the review screen says why the letter is generic.
-- [ ] Collect contact lines independently of the `# Name` heading
+- [x] Collect contact lines independently of the `# Name` heading
       (`skills.rs:1371-1419`): scan the first non-empty block for e-mail / phone / profile
       lines regardless of whether the name came from an H1 or the bold fallback, and cap at
       three lines as today. Add the e-mail/phone to the composer's letterhead when found.
-- [ ] Accept more salutation shapes in `take_salutation` (`skills.rs:1472-1484`): `Dear …`,
+- [x] Accept more salutation shapes in `take_salutation` (`skills.rs:1472-1484`): `Dear …`,
       `Hello …`, `Hi …`, `To the …`, trailing `,` or `:`, and up to 120 chars. Keep the
       existing "names the employer" validation — a recognised greeting is still replaced when
       it names the wrong company.
-- [ ] Add a composer unit test for the "no employer" and "bold resume, contact present" shapes.
+- [x] Add a composer unit test for the "no employer" and "bold resume, contact present" shapes.
+
+*Landed as* `identified_value` (normalises `Unknown` / `Unknown Company` / whitespace at
+composition time, for employer **and** role) plus a non-blocking `employer_not_identified`
+advisory in `guardrails::evaluate_document_with_base`; `candidate_identity` now reads the
+first block through `plain_name`, so a bold or plain name keeps the contact lines under it;
+`looks_like_salutation` accepts `Dear` / `Hello` / `Hi` / `To the …` to 120 characters, and a
+first *sentence* that merely opens with one of those words (`Hi there, I am writing…`) is kept
+as the model's own opening rather than prefixed with a second greeting.
 
 **Acceptance criteria**
 
@@ -268,28 +276,39 @@ but they are the defects most likely to embarrass a user who actually sends the 
 
 **Tests** (extend `skills::document_shape_tests`)
 
-- [ ] `an_unknown_employer_is_not_printed_as_the_recipient`
-- [ ] `a_bold_named_master_resume_keeps_its_contact_lines`
-- [ ] `a_hello_salutation_is_not_duplicated`
-- [ ] `a_long_dear_salutation_is_still_recognised`
+- [x] `an_unknown_employer_is_not_printed_as_the_recipient`
+- [x] `a_bold_named_master_resume_keeps_its_contact_lines`
+- [x] `a_hello_salutation_is_not_duplicated`
+- [x] `a_long_dear_salutation_is_still_recognised`
+- [x] `a_prose_opening_that_starts_with_a_greeting_word_is_not_greeted_twice` (added after
+      review: the earlier version of the long-Dear test asserted the duplicate greeting the
+      acceptance criterion forbids)
 
 ### WP-5 · Template & workspace robustness  *(closes 7, 8)*
 
-- [ ] Make the template refresh best-effort in `execute_skill` (`skills.rs:1673`): a failed
+- [x] Make the template refresh best-effort in `execute_skill` (`skills.rs:1673`): a failed
       `ensure_default_skill_templates` must not abort generation when a loadable template is
       already on disk. Downgrade to a warning carried into the result/audit (this is the
       OneDrive/locked-file path: `Documents\Veridicus\.veridicus\skills\*.md` on Windows).
-- [ ] Preserve user customization: only overwrite when the on-disk `template_version` is
+- [x] Preserve user customization: only overwrite when the on-disk `template_version` is
       **older** (current behaviour is fine) and make the backup path surface in the UI/audit
       ("your edited template was upgraded; previous copy at `cover-letter.md.v6.bak`").
       Explicitly skip the rewrite when the file is read-only — refresh on next launch instead.
-- [ ] Fix the legacy migration guard (`workspace.rs:29-45`): when `Documents/Veridicus`
+- [x] Fix the legacy migration guard (`workspace.rs:29-45`): when `Documents/Veridicus`
       **and** `Documents/CareerOS` both exist, merge the legacy workspace instead of returning
       early — copy `applications/`, `applications.csv`, `daily-log.md`, `.careeros/skills/*`
       and the `.db_key` + `careeros.db` pair only when the destination lacks them, then record
       what was imported in the daily log. Never overwrite an existing new-workspace file.
-- [ ] Report the outcome of that merge in `get_workspace_status` / the setup wizard so a user
+- [x] Report the outcome of that merge in `get_workspace_status` / the setup wizard so a user
       whose ledger came back empty knows why.
+
+*Landed as* `TemplateRefresh` (`written` / `upgraded` with the backup name /
+`skipped_read_only`), `refresh_templates_best_effort` feeding
+`SkillExecutionResult.template_notice`, and `merge_legacy_into` + `record_legacy_import` in
+`workspace.rs`, with `WorkspaceStatus.imported_from_legacy` naming what this launch imported.
+Two honest limits: no screen renders that field yet (the review UI is Batch C), and the
+read-only skip is covered by inspection only — the suite cannot rely on making a fixture
+read-only on Windows.
 
 **Acceptance criteria**
 
@@ -299,15 +318,20 @@ but they are the defects most likely to embarrass a user who actually sends the 
 
 **Tests**
 
-- [ ] `a_template_refresh_failure_still_loads_the_existing_template`
-- [ ] `both_workspaces_present_merges_instead_of_skipping`
-- [ ] `merging_twice_is_idempotent`
+- [x] `a_template_refresh_failure_still_loads_the_existing_template`
+- [x] `both_workspaces_present_merges_instead_of_skipping`
+- [x] `merging_twice_is_idempotent`
 
 **Batch B build**
 
-- [ ] `cd src-tauri && cargo test --bin veridicus`
+- [x] `cd src-tauri && cargo test --bin veridicus` → **`TEST_EXIT:0`, 234 passed, 0 failed**
+      (226 after Batch A + 8 new). `cargo clippy --bin veridicus -- -D warnings` →
+      **`CLIPPY_EXIT:0`**. The guardrail eval fixtures still pass: every cover-letter fixture
+      names an employer, so the new `employer_not_identified` advisory fires only where the
+      posting named nobody.
 - [ ] Manual: one `/apply` against a posting with no company in the HTML, spot-check
       `cover-letter.md` for recipient block, contact lines and single greeting.
+      **Not run** — this machine has no live posting and no model call to drive it.
 
 ---
 
