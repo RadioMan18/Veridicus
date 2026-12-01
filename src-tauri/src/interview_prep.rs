@@ -47,6 +47,12 @@ pub struct InterviewQuestion {
     pub evidence: String,
     pub claim_ids: Vec<String>,
     pub gap_ids: Vec<String>,
+    /// The cited claims as text, in `claim_ids` order. Empty in a prep that was
+    /// written before these fields existed, which is why it defaults.
+    #[serde(default)]
+    pub claim_labels: Vec<String>,
+    #[serde(default)]
+    pub gap_labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +66,12 @@ pub struct StarStory {
     pub result: String,
     pub claim_ids: Vec<String>,
     pub gap_ids: Vec<String>,
+    /// The same evidence as text, so a stored or exported prep reads without
+    /// the ledger open. Defaults for preps written before it existed.
+    #[serde(default)]
+    pub claim_labels: Vec<String>,
+    #[serde(default)]
+    pub gap_labels: Vec<String>,
     pub reason: Option<String>,
 }
 
@@ -202,6 +214,9 @@ fn push_question(
         evidence,
         claim_ids,
         gap_ids,
+        // Filled once the whole bank exists, so the padding prompts cost nothing.
+        claim_labels: Vec::new(),
+        gap_labels: Vec::new(),
     });
 }
 
@@ -245,6 +260,34 @@ fn strip_label(raw: &str) -> String {
         }
     }
     trimmed.to_string()
+}
+
+/// How long a printed evidence label may run before it is cut.
+const MAX_LABEL_CHARS: usize = 160;
+
+fn shorten(text: String) -> String {
+    if text.chars().count() <= MAX_LABEL_CHARS {
+        return text;
+    }
+    let mut cut: String = text.chars().take(MAX_LABEL_CHARS - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// The claim as the prep prints it: the wording the candidate confirmed, else
+/// the statement they recorded, on one line and short enough for a bullet.
+fn claim_label(claim: &Claim) -> String {
+    let raw = if claim.confirmed_wording.trim().is_empty() {
+        claim.statement.trim()
+    } else {
+        claim.confirmed_wording.trim()
+    };
+    let line = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    shorten(strip_label(line))
 }
 
 /// The claim as a first-person clause ("reduced planning time from eight hours
@@ -309,10 +352,7 @@ pub(crate) fn assemble_questions(
             &mut seen,
             "technical",
             format!("Walk me through your experience with: {}.", gap.requirement),
-            format!(
-                "No confirmed claim matches this requirement yet. The gap is recorded as {}.",
-                gap.id
-            ),
+            "No confirmed claim matches this requirement yet.".to_string(),
             Vec::new(),
             vec![gap.id.clone()],
         );
@@ -476,6 +516,23 @@ pub(crate) fn assemble_questions(
         }
     }
 
+    // The export and the prep file carry the text too: a reader without the
+    // ledger open should not have to look a UUID up to see what was cited.
+    for question in &mut questions {
+        question.claim_labels = question
+            .claim_ids
+            .iter()
+            .filter_map(|id| claims.iter().find(|claim| &claim.id == id))
+            .map(claim_label)
+            .collect();
+        question.gap_labels = question
+            .gap_ids
+            .iter()
+            .filter_map(|id| gaps.iter().find(|gap| &gap.id == id))
+            .map(|gap| shorten(gap.requirement.clone()))
+            .collect();
+    }
+
     questions
 }
 
@@ -499,6 +556,17 @@ fn validate_story(
     if claim_ids.is_empty() {
         return Err(REASON_UNGROUNDED.to_string());
     }
+    let gap_ids = linked_gap_ids(&text, gaps);
+    let claim_labels = claim_ids
+        .iter()
+        .filter_map(|id| claims.iter().find(|claim| &claim.id == id))
+        .map(claim_label)
+        .collect();
+    let gap_labels = gap_ids
+        .iter()
+        .filter_map(|id| gaps.iter().find(|gap| &gap.id == id))
+        .map(|gap| shorten(gap.requirement.clone()))
+        .collect();
 
     Ok(StarStory {
         theme: draft.theme.clone(),
@@ -508,7 +576,9 @@ fn validate_story(
         action: draft.action.trim().to_string(),
         result: draft.result.trim().to_string(),
         claim_ids,
-        gap_ids: linked_gap_ids(&text, gaps),
+        gap_ids,
+        claim_labels,
+        gap_labels,
         reason: None,
     })
 }
@@ -535,6 +605,8 @@ pub(crate) fn assemble_stories(
                 result: String::new(),
                 claim_ids: Vec::new(),
                 gap_ids: Vec::new(),
+                claim_labels: Vec::new(),
+                gap_labels: Vec::new(),
                 reason: Some(reason),
             };
 
@@ -557,6 +629,16 @@ pub(crate) fn assemble_stories(
             }
         })
         .collect()
+}
+
+/// The labels when the prep carries them, the ids otherwise: a prep written
+/// before labels existed still exports what it has.
+fn labels_or_ids(labels: &[String], ids: &[String]) -> String {
+    if labels.is_empty() {
+        ids.join(", ")
+    } else {
+        labels.join("; ")
+    }
 }
 
 fn render_markdown(prep: &InterviewPrep) -> String {
@@ -585,11 +667,17 @@ fn render_markdown(prep: &InterviewPrep) -> String {
                 "  - What a strong answer includes: {}\n",
                 question.evidence
             ));
-            if !question.claim_ids.is_empty() {
-                md.push_str(&format!("  - Claims: {}\n", question.claim_ids.join(", ")));
+            if !question.claim_labels.is_empty() || !question.claim_ids.is_empty() {
+                md.push_str(&format!(
+                    "  - Claims: {}\n",
+                    labels_or_ids(&question.claim_labels, &question.claim_ids)
+                ));
             }
-            if !question.gap_ids.is_empty() {
-                md.push_str(&format!("  - Gaps: {}\n", question.gap_ids.join(", ")));
+            if !question.gap_labels.is_empty() || !question.gap_ids.is_empty() {
+                md.push_str(&format!(
+                    "  - Gaps: {}\n",
+                    labels_or_ids(&question.gap_labels, &question.gap_ids)
+                ));
             }
         }
         md.push('\n');
@@ -607,9 +695,15 @@ fn render_markdown(prep: &InterviewPrep) -> String {
             md.push_str(&format!("- **Task:** {}\n", story.task));
             md.push_str(&format!("- **Action:** {}\n", story.action));
             md.push_str(&format!("- **Result:** {}\n", story.result));
-            md.push_str(&format!("- **Claims:** {}\n", story.claim_ids.join(", ")));
-            if !story.gap_ids.is_empty() {
-                md.push_str(&format!("- **Covers gaps:** {}\n", story.gap_ids.join(", ")));
+            md.push_str(&format!(
+                "- **Claims:** {}\n",
+                labels_or_ids(&story.claim_labels, &story.claim_ids)
+            ));
+            if !story.gap_labels.is_empty() || !story.gap_ids.is_empty() {
+                md.push_str(&format!(
+                    "- **Covers gaps:** {}\n",
+                    labels_or_ids(&story.gap_labels, &story.gap_ids)
+                ));
             }
         } else {
             md.push_str(&format!(
@@ -958,8 +1052,8 @@ pub fn get_interview_prep_markdown(application_id: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::{
-        assemble_questions, assemble_stories, numeric_tokens, sync_gap_story_ids, GapInfo,
-        InterviewPrep, StarStory, StoryDraft, THEMES,
+        assemble_questions, assemble_stories, numeric_tokens, render_markdown, sync_gap_story_ids,
+        GapInfo, InterviewPrep, StarStory, StoryDraft, THEMES,
     };
     use rusqlite::Connection;
     use crate::claims::Claim;
@@ -1228,6 +1322,8 @@ mod tests {
                 result: String::new(),
                 claim_ids: vec!["claim-1".to_string()],
                 gap_ids: vec!["gap-1".to_string()],
+                claim_labels: Vec::new(),
+                gap_labels: Vec::new(),
                 reason: None,
             }],
             warnings: Vec::new(),
@@ -1249,5 +1345,58 @@ mod tests {
             })
             .unwrap();
         assert_eq!(again, "app-1:achievement");
+    }
+
+    fn exportable(questions: Vec<super::InterviewQuestion>) -> InterviewPrep {
+        InterviewPrep {
+            application_id: "app-1".to_string(),
+            employer: "Aurora".to_string(),
+            role: "L&D Lead".to_string(),
+            generated_at: "2026-11-08T00:00:00Z".to_string(),
+            model: None,
+            model_digest: None,
+            questions,
+            stories: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_export_names_its_evidence_instead_of_its_ids() {
+        let claims = vec![claim(PLANNING_CLAIM)];
+        let gaps = vec![gap("Own the reporting roadmap")];
+        let prep = exportable(assemble_questions("", &[], &[], &claims, &gaps));
+
+        let markdown = render_markdown(&prep);
+        assert!(markdown.contains(PLANNING_CLAIM), "{markdown}");
+        assert!(markdown.contains("Own the reporting roadmap"), "{markdown}");
+        assert!(!markdown.contains("claim-1"), "{markdown}");
+        assert!(!markdown.contains("gap-1"), "{markdown}");
+    }
+
+    #[test]
+    fn a_prep_written_before_labels_still_loads_and_still_exports_its_ids() {
+        let stored = r#"{
+            "application_id": "app-1",
+            "employer": "Aurora",
+            "role": "L&D Lead",
+            "generated_at": "2026-11-08T00:00:00Z",
+            "model": null,
+            "model_digest": null,
+            "questions": [{
+                "question": "Walk me through your experience with: Own the roadmap.",
+                "group": "technical",
+                "evidence": "No confirmed claim matches this requirement yet.",
+                "claim_ids": [],
+                "gap_ids": ["gap-1"]
+            }],
+            "stories": [],
+            "warnings": []
+        }"#;
+
+        let prep: InterviewPrep = serde_json::from_str(stored).expect("old prep still parses");
+        assert!(prep.questions[0].claim_labels.is_empty());
+        assert!(prep.questions[0].gap_labels.is_empty());
+        assert!(render_markdown(&prep).contains("gap-1"));
     }
 }
