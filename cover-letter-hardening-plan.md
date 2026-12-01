@@ -12,9 +12,12 @@ item below is currently uncovered by the suite.
 - **Line references** are from the review and will drift as edits land — treat them as
   anchors, re-locate by symbol name.
 
-**Status (Batches A and B):** WP-1 to WP-5 are implemented and the suite is green:
-`cargo test --bin veridicus` → **234 passed, 0 failed** (210 baseline + 24 new), and
-`cargo clippy --bin veridicus -- -D warnings` exits 0. Batch C is not started.
+**Status (Batches A–C):** WP-1 to WP-6 are implemented and everything is green:
+`cargo test --bin veridicus` → **235 passed, 0 failed** (210 baseline + 25 new),
+`cargo clippy --bin veridicus -- -D warnings` exits 0, `npm run build` succeeds and
+`npx vitest run` → 34 passed. The finding-by-finding review is done: all 17 findings are closed,
+none deferred (see Final closeout). The changelog, version bump and manual `/apply` run are
+still open.
 
 ---
 
@@ -54,7 +57,7 @@ second contributor.
 | WP-3 Prompt budget vs `num_ctx` | 4 | ✅ Done (Batch A) | 4 |
 | WP-4 Letter furniture & recipient | 3, 5, 9 | ✅ Done (Batch B) | 5 |
 | WP-5 Template & workspace robustness | 7, 8 | ✅ Done (Batch B) | 3 |
-| WP-6 Reporting & UI accuracy | 11, 17 | ☐ Not started | 0 |
+| WP-6 Reporting & UI accuracy | 11, 17 | ✅ Done (Batch C) | 2 |
 
 ---
 
@@ -342,18 +345,27 @@ is covered by inspection only — the suite cannot rely on making a fixture read
 
 ### WP-6 · Reporting & UI accuracy  *(closes 11, 17)*
 
-- [ ] Stop treating "not every supported claim appears verbatim" as a **failure**
+- [x] Stop treating "not every supported claim appears verbatim" as a **failure**
       (`fact_check.rs:98-111`): keep the coverage list, but compute `passed` from the blocking
       classes only, and rename the field semantics in the UI copy. A 400-word letter can never
       contain every claim, so the current `passed` value is always false and therefore useless.
-- [ ] Reword the coverage warning to what it actually measures ("this claim was not used in
+- [x] Reword the coverage warning to what it actually measures ("this claim was not used in
       this document") and mark it advisory (it already is blocking-free).
-- [ ] Fix the provenance line (`ApplicationDetail.tsx:455-459`): show the version, model and
+- [x] Fix the provenance line (`ApplicationDetail.tsx:455-459`): show the version, model and
       digest of the document actually present instead of falling back from the resume to the
       letter and printing a mismatched template version, and show `unavailable` only when both
       are missing.
-- [ ] Ensure stage failures from WP-1 render as a distinct error state (badge + footer detail)
+- [x] Ensure stage failures from WP-1 render as a distinct error state (badge + footer detail)
       rather than the generic warning colour used for advisory `error_message` text.
+
+*Landed as* `fact_check::evaluate_draft` (the pass over one draft, split out of the command so
+it is testable) with `passed = !blocking`; the coverage note now reads "this claim was not used
+in this document (scope: …)" and the clarifications line calls itself advisory. The provenance
+line comes from `documentProvenance` in `src/lib/documentProvenance.ts`, which labels the
+document (`Resume` / `Letter`) and takes model, digest and template version from that one
+record, printing nothing when neither exists. In the footer, an `error_message` on a run that
+still produced materials stays warning-coloured, while a run that stopped renders error-red
+with an icon and `role="alert"`.
 
 **Acceptance criteria**
 
@@ -362,14 +374,18 @@ is covered by inspection only — the suite cannot rely on making a fixture read
 
 **Tests**
 
-- [ ] `coverage_warnings_do_not_fail_the_report` (Rust)
-- [ ] component test or manual check for the provenance line when only a letter exists
+- [x] `coverage_warnings_do_not_fail_the_report` (Rust)
+- [x] component test or manual check for the provenance line when only a letter exists. Done as
+      a unit test of the pure helper (`src/lib/documentProvenance.test.ts`, 4 cases: letter only,
+      both documents, a field the chosen document lacks, neither) rather than a mounted-component
+      test: the repo has no DOM test environment and this needs no new dependencies.
 
 **Batch C build**
 
-- [ ] `cd src-tauri && cargo test --bin veridicus`
-- [ ] `npm run build`
-- [ ] `npx vitest run`
+- [x] `cd src-tauri && cargo test --bin veridicus` → **`CARGO_TEST_EXIT:0`, 235 passed, 0 failed**
+      (234 after Batch B + 1 new). `cargo clippy --bin veridicus -- -D warnings` → exit 0.
+- [x] `npm run build` → **`BUILD_EXIT:0`** (regenerated `dist/`, which this repo tracks).
+- [x] `npx vitest run` → **`VITEST_EXIT:0`, 34 passed** across 4 files (30 before + 4 new).
 
 ---
 
@@ -383,8 +399,37 @@ is covered by inspection only — the suite cannot rely on making a fixture read
       success, discarded honest first draft, unknown-recipient letterhead, missing contact
       lines, template-refresh abort, legacy-workspace merge
 - [ ] Version bump in `package.json` and `src-tauri/Cargo.toml` to `1.0.3`
-- [ ] Re-run the QA review checklist against the findings list and confirm 1–17 are closed or
-      explicitly deferred (with a note on which and why)
+- [x] Re-run the QA review checklist against the findings list and confirm 1–17 are closed or
+      explicitly deferred (with a note on which and why). **Result: 17 closed, 0 deferred** — two
+      closed with a stated limit (4, 7). The review's numbered list is not in this repo, so each
+      row names the defect in this plan's own wording, pairing numbers to defects through the
+      grouping table above and the order in which each work package lists its items.
+
+| # | Finding | Status | Note |
+| --- | --- | --- | --- |
+| 1 | A failed generation still read as success: `Ok` with an empty document reached `compile_document` and the UI said "Materials generated". | **Closed** (WP-1) | `execute_skill` errors when there is nothing to write; the resume stage (`orchestrator.rs:585`) and the letter stage (`:614`) emit `failed` with the real reason and return before rendering; `blank_document_problem` guards `compile_document`; the footer already printed `error_message` and the badge now flips. Tests: `empty_ledger_problem_is_an_error_not_an_empty_document`, `a_skill_result_without_a_document_fails_the_stage`, `a_blank_document_is_never_compiled`. |
+| 2 | Any honesty defect in the retry aborted the run before the selector could keep an honest first draft. | **Closed** (WP-2) | The check moved inside `letter_draft_to_keep` / `resume_draft_to_keep`; only "neither draft ships" is an error, and resume structure is still repaired. Tests: `a_placeholder_bearing_retry_falls_back_to_the_honest_first_draft`, `an_echoing_retry_falls_back_to_the_honest_first_draft`. |
+| 3 | `Unknown`, `Unknown Company` or an empty employer was printed as the recipient block. | **Closed** (WP-4) | `identified_value` normalises those sentinels for employer and role, the block is omitted instead of guessed, and the greeting falls back to `Dear Hiring Team,`; `employer_not_identified` explains the generic letter in the review screen without blocking. Test: `an_unknown_employer_is_not_printed_as_the_recipient`. |
+| 4 | A prompt larger than `num_ctx` was sent anyway and failed validation three stages later. | **Closed** (WP-3), stated limit | `fit_prompt_caps` reuses the recruiter review's 3 bytes per token and 10% headroom, trims the posting then the resume, records `prompt_trimmed`, and `context_problem` names the setting to raise; `OllamaSettings` warns from `context_need` / `skill_context_requirement` and changes nothing. Limit: "unchanged at the default 24,576" holds for realistic sizes — with the maximum of posting, resume and ledger at once the prompt is still shortened, and that is reported as `prompt_trimmed` rather than failing. |
+| 5 | Contact lines were only found under an `# Name` heading, so a bold-named resume lost its e-mail and phone from the letterhead. | **Closed** (WP-4) | `candidate_identity` reads the first non-empty block through `plain_name` for both name shapes, keeps the three-line cap, and the composer prints those lines under the name. Test: `a_bold_named_master_resume_keeps_its_contact_lines`. |
+| 6 | A retry shorter than the draft it replaced was accepted, and a 50–329 word letter counted as meeting the template shape. | **Closed** (WP-2) | `COVER_LETTER_MIN_WORDS = 330` is shared by the retry gate, and `letter_under_length` is advisory (non-blocking) so review still proceeds. Tests: `a_short_retry_does_not_replace_a_longer_grounded_draft`, `a_thin_letter_is_reported_without_blocking`. |
+| 7 | A failed template refresh (read-only or OneDrive-locked file) aborted generation although a loadable template was on disk. | **Closed** (WP-5), test gap stated | `refresh_templates_best_effort` downgrades the failure to `SkillExecutionResult.template_notice`; read-only files are skipped and named, and an upgrade keeps its `.vN.bak`. Test: `a_template_refresh_failure_still_loads_the_existing_template`. Gap: the read-only skip itself is verified by inspection only — the suite cannot make a fixture read-only on Windows. |
+| 8 | With both `Documents/Veridicus` and the pre-rename `CareerOS` folder present, migration returned early, so applications and claims disappeared. | **Closed** (WP-5) | `merge_legacy_into` copies only what the new workspace lacks, records the import in the daily log, and is idempotent; `WorkspaceStatus.imported_from_legacy` is rendered by the settings workspace card. Tests: `both_workspaces_present_merges_instead_of_skipping`, `merging_twice_is_idempotent`. |
+| 9 | Only `Dear …` was recognised, so a legitimate `Hello …` or `Hi …` letter got a second greeting. | **Closed** (WP-4) | `looks_like_salutation` accepts `Dear`, `Hello`, `Hi` and `To the …` up to 120 characters with a trailing comma or colon; a prose opening that merely starts with a greeting word is left alone; a greeting naming the wrong company is still replaced. Tests: `a_hello_salutation_is_not_duplicated`, `a_long_dear_salutation_is_still_recognised`, `a_prose_opening_that_starts_with_a_greeting_word_is_not_greeted_twice`. |
+| 10 | The retry rejection message always blamed "does not cite specific confirmed evidence", even when the retry was grounded. | **Closed** (WP-2) | `DraftRejection::new` lists both drafts' actual defects, tagged by attempt and de-duplicated. Test: `two_unshippable_drafts_report_both_reasons`. |
+| 11 | `fact_check` reported `passed: false` for every real letter, because "not every claim appears verbatim" counted as a failure. | **Closed** (WP-6) | `evaluate_draft` computes `passed = !blocking` from the never-claim, unverified-metric and qualifier classes only; the coverage list stays, worded "this claim was not used in this document (scope: …)" and labelled advisory. Test: `coverage_warnings_do_not_fail_the_report`. |
+| 12 | The error prefix printed the skill *name* — "Cover Letter Generator generation failed validation…" — so the log could not be grepped. | **Closed** (WP-1) | Messages are built from `input.skill_id`, e.g. `cover-letter generation failed validation after retry: …`. |
+| 13 | The literal `PLACEHOLDERS` list missed the variants models actually emit (`[Your Name]`, `[Role]`, `[Company Name]`, …). | **Closed** (WP-2) | `unfilled_placeholder` matches bracketed text by shape (1–60 characters) and exempts claim citations, bullet-review markers and link labels. Test: `bracketed_claim_ids_are_not_placeholders`. |
+| 14 | `has_prompt_section`'s exact-line equality flagged legitimate letter lines such as `Output`. | **Closed** (WP-2) | `prompt_section_echo` strips heading, bold and colon markers and compares lowercased, so a genuine prompt echo is still caught. Test: `a_letter_line_naming_output_is_not_a_prompt_echo`. |
+| 15 | `attempts[kept_attempt].kept` inferred the kept attempt from text equality, mislabelling it when both drafts were identical. | **Closed** (WP-1) | The selectors return a `DraftSelection` carrying `DraftAttempt::First` or `Retried`, and `kept_attempt` is derived from it. Test: `the_kept_attempt_matches_the_draft_that_shipped`. |
+| 16 | `claim_is_cited` kept an unused `output` parameter (warning today, slicing hazard later). | **Closed** (WP-2) | The signature is `claim_is_cited(claim, output_words)`; no diagnostic remains. |
+| 17 | The detail panel's provenance line and failure colouring misreported the run: fields were merged from both documents, and a stopped run looked like an advisory warning. | **Closed** (WP-6) | `documentProvenance` takes model, digest and template version from the one document present and labels it `Resume` or `Letter` (nothing when neither exists); a stopped run renders error-red with an icon and `role="alert"`, while an advisory `error_message` on a run that still produced materials stays warning-coloured. Tests: `src/lib/documentProvenance.test.ts` (4 cases). |
+
+Nothing in the review list was deferred. What remains unverified is behavioural rather than a finding: no
+live `/apply` was run on this machine (no posting, no model call), so the manual smoke run — happy
+path, no-company posting, empty ledger, placeholder retry, low `num_ctx` — is still an open Final
+closeout item, and finding 7's read-only branch rests on inspection.
+
 - [x] Clear the crate-wide clippy debt so `cargo clippy --bin veridicus -- -D warnings` passes
       (68 denied lints as of Batch A, none from this work). **Result: `CLIPPY_EXIT:0`**, suite still
       **226 passed, 0 failed**. Mechanical only — no behaviour change: split/prefix closures

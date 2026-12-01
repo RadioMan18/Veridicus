@@ -17,8 +17,6 @@ interface OllamaModel {
 interface SkillContextNeed {
   minimum_num_ctx: number;
   full_prompt_num_ctx: number;
-  resume_bytes: number;
-  ledger_bytes: number;
 }
 
 export default function OllamaSettings({ isOpen, onClose }: OllamaSettingsProps) {

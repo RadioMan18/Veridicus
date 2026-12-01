@@ -12,6 +12,7 @@ import {
 import Dialog from './Dialog';
 import RoleFit, { type PersistedGap } from './RoleFit';
 import { pushToast } from './Toaster';
+import { documentProvenance } from '../lib/documentProvenance';
 
 interface ApplicationDetailProps {
   result: any;
@@ -367,6 +368,9 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
     }
   };
 
+  // One document's identity, not a field-by-field merge of both (see documentProvenance).
+  const provenance = documentProvenance(result.resume_tailored, result.cover_letter);
+
   return (
     <Dialog
       isOpen
@@ -398,8 +402,19 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
       footer={
         <>
           <div className="mr-auto min-w-0 text-meta text-aether-text-muted">
-            {result.error_message ? (
+            {result.error_message && result.success ? (
+              // Advisory note on a run that still produced materials.
               <span className="whitespace-pre-wrap text-aether-warning">{result.error_message}</span>
+            ) : result.error_message ? (
+              // A stage that stopped the run is a failure, not an advisory note: same
+              // colour and icon as the badge, with the stage detail spelled out.
+              <span
+                role="alert"
+                className="flex items-start gap-1.5 whitespace-pre-wrap text-aether-error"
+              >
+                <XCircle size={14} className="mt-0.5 shrink-0" />
+                <span>{result.error_message}</span>
+              </span>
             ) : commit ? (
               <span className="text-aether-success">Committed {commit.slice(0, 8)}</span>
             ) : (
@@ -452,12 +467,8 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
             acknowledgement is recorded in the application audit trail.
           </span>
         </label>
-        {(result.resume_tailored?.model || result.cover_letter?.model) && (
-          <p className="mt-1 text-meta text-aether-text-muted">
-            Model {result.resume_tailored?.model || result.cover_letter?.model} · digest{' '}
-            {(result.resume_tailored?.model_digest || result.cover_letter?.model_digest || 'unavailable').slice(0, 12)} · template v
-            {result.resume_tailored?.template_version ?? result.cover_letter?.template_version ?? '?'}
-          </p>
+        {provenance && (
+          <p className="mt-1 text-meta text-aether-text-muted">{provenance}</p>
         )}
         <p className="mt-1 text-meta text-aether-text-muted">
           Decision record: audit/events.jsonl in the application folder.

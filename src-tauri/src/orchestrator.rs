@@ -1176,33 +1176,22 @@ fn run_visual_qa(
     Ok((raster, flags))
 }
 
-/// A skill result the pipeline cannot build on: the model returned nothing, or the
-/// skill reported failure. Treating either as a finished document is how a blank
-/// letter reached the PDF while the run reported success.
-fn unusable_document(result: &crate::skills::SkillExecutionResult) -> Option<String> {
-    if !result.success {
-        return Some(
-            result
-                .error_message
-                .clone()
-                .unwrap_or_else(|| "the skill reported failure".to_string()),
-        );
-    }
-    if result.markdown_output.trim().is_empty() {
-        return Some("the model returned an empty document".to_string());
-    }
-    None
-}
-
-/// Carry a result's own reason out as a stage failure, so the caller's `Err` arm
-/// reports what actually went wrong.
+/// A skill result the pipeline can build on, or the reason it cannot: the skill
+/// reported failure, or the model returned nothing. Treating either as a finished
+/// document is how a blank letter reached the PDF while the run reported success.
 fn usable_document(
     result: crate::skills::SkillExecutionResult,
 ) -> Result<crate::skills::SkillExecutionResult, String> {
-    match unusable_document(&result) {
-        Some(problem) => Err(problem),
-        None => Ok(result),
+    if !result.success {
+        return Err(result
+            .error_message
+            .clone()
+            .unwrap_or_else(|| "the skill reported failure".to_string()));
     }
+    if result.markdown_output.trim().is_empty() {
+        return Err("the model returned an empty document".to_string());
+    }
+    Ok(result)
 }
 
 /// Nothing may be compiled from an empty document, whatever produced it.
@@ -2179,8 +2168,8 @@ mod followup_tests {
 }
 
 #[cfg(test)]
-mod unusable_document_tests {
-    use super::{blank_document_problem, unusable_document, usable_document};
+mod document_guard_tests {
+    use super::{blank_document_problem, usable_document};
     use crate::skills::{SkillExecutionResult, TEMPLATE_VERSION};
 
     fn result(markdown: &str, success: bool, message: Option<&str>) -> SkillExecutionResult {
@@ -2212,20 +2201,18 @@ mod unusable_document_tests {
             Some("No confirmed claims found in ledger. Complete setup wizard first."),
         );
         assert_eq!(
-            unusable_document(&failed).as_deref(),
-            Some("No confirmed claims found in ledger. Complete setup wizard first.")
+            usable_document(failed).unwrap_err(),
+            "No confirmed claims found in ledger. Complete setup wizard first."
         );
-        assert!(usable_document(failed).is_err());
 
         // A "successful" result with no text is just as unusable.
         let blank = result("   \n\t ", true, None);
         assert_eq!(
-            unusable_document(&blank).as_deref(),
-            Some("the model returned an empty document")
+            usable_document(blank).unwrap_err(),
+            "the model returned an empty document"
         );
-        assert!(usable_document(blank).is_err());
 
-        assert!(unusable_document(&result("Dear Hiring Team,", true, None)).is_none());
+        assert!(usable_document(result("Dear Hiring Team,", true, None)).is_ok());
     }
 
     #[test]

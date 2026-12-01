@@ -15,6 +15,8 @@ use crate::claims::Claim;
 /// Fact-check report summarizing all verification results.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FactCheckReport {
+    /// True when nothing blocks. Coverage and employer notes are advisory lists the
+    /// review screen shows beside this flag; they never clear it.
     pub passed: bool,
     pub blocking: bool,
     pub unverified_metrics: Vec<String>,
@@ -72,10 +74,30 @@ pub fn run_fact_check_pass(
     .filter_map(|r| r.ok())
     .collect();
 
-    let confirmed_claim_set: HashSet<String> = confirmed_claim_ids.into_iter().collect();
+    evaluate_draft(
+        &draft_md,
+        &claims,
+        &confirmed_claim_ids,
+        &never_claim_subjects,
+        employer_name.as_deref(),
+        job_title.as_deref(),
+    )
+}
+
+/// One draft checked against the confirmed record, after the ledger has been read. Pure,
+/// so the pass rule and the advisory notes can be tested without a database.
+fn evaluate_draft(
+    draft_md: &str,
+    claims: &[Claim],
+    confirmed_claim_ids: &[String],
+    never_claim_subjects: &[String],
+    employer_name: Option<&str>,
+    job_title: Option<&str>,
+) -> Result<FactCheckReport, String> {
+    let confirmed_claim_set: HashSet<String> = confirmed_claim_ids.iter().cloned().collect();
 
     // 2. Verify all numeric metrics appear in confirmed claims, qualifiers included
-    let verification = verify_metrics(&draft_md, &claims);
+    let verification = verify_metrics(draft_md, claims);
     let unverified_metrics = verification.unverified;
     let qualifier_violations = verification.qualifier_violations;
     let metrics_found = verification.found;
@@ -84,7 +106,7 @@ pub fn run_fact_check_pass(
     // 4. Never-claim scan
     let mut never_claim_violations: Vec<String> = Vec::new();
     let draft_lower = draft_md.to_lowercase();
-    for subject in &never_claim_subjects {
+    for subject in never_claim_subjects {
         if draft_lower.contains(&subject.to_lowercase()) {
             never_claim_violations.push(format!("never_claim violation: '{}'", subject));
         }
@@ -97,33 +119,37 @@ pub fn run_fact_check_pass(
             // Check if the claim's scope matches how it's used in the draft
             // For now, flag claims whose statement doesn't appear in draft at all
             if !draft_lower.contains(&claim.confirmed_wording.to_lowercase()) {
+                // What this actually measures: the claim was left out of this document.
+                // A letter cannot use every confirmed claim, so the note is advisory.
                 claim_coverage_warnings.push(format!(
-                    "Claim '{}' (scope: {}) not referenced in draft",
-                    claim.confirmed_wording, claim.scope
+                    "this claim was not used in this document (scope: {}): '{}'",
+                    claim.scope, claim.confirmed_wording
                 ));
             }
         }
     }
 
     // 6. Metadata alignment: the draft must name the employer and the role.
-    let employer_consistency_warnings = employer_consistency_warnings(
-        &draft_md,
-        employer_name.as_deref(),
-        job_title.as_deref(),
-    );
+    let employer_consistency_warnings =
+        employer_consistency_warnings(draft_md, employer_name, job_title);
 
     // 8. AST structural diff via comrak
-    let diff_summary = compute_ast_diff(&draft_md)?;
+    let diff_summary = compute_ast_diff(draft_md)?;
 
-    // 9. Determine pass/fail and blocking/advisory
+    // 9. Determine pass/fail and blocking/advisory. Only a blocking class fails a
+    // report: coverage names the confirmed claims this document did not use, which a
+    // letter can never avoid, so counting them here made `passed` permanently false.
     let blocking = !never_claim_violations.is_empty()
         || !unverified_metrics.is_empty()
         || !qualifier_violations.is_empty();
-    let passed = !blocking && claim_coverage_warnings.is_empty() && employer_consistency_warnings.is_empty();
+    let passed = !blocking;
 
     let mut ask_user_clarifications: Vec<String> = Vec::new();
     if !claim_coverage_warnings.is_empty() {
-        ask_user_clarifications.push("Some confirmed claims are not referenced in the draft. Review claim coverage.".to_string());
+        ask_user_clarifications.push(format!(
+            "{} confirmed claim(s) were not used in this document. This is advisory, not a failure.",
+            claim_coverage_warnings.len()
+        ));
     }
     if !employer_consistency_warnings.is_empty() {
         ask_user_clarifications.push("Employer consistency warnings detected. Verify metadata alignment.".to_string());
@@ -437,7 +463,10 @@ pub fn get_fact_check_summary(report: FactCheckReport) -> String {
     }
 
     if !report.claim_coverage_warnings.is_empty() {
-        summary.push_str(&format!("\n📐 Claim Coverage Warnings ({}):\n", report.claim_coverage_warnings.len()));
+        summary.push_str(&format!(
+            "\n📐 Claims not used in this document (advisory, {}):\n",
+            report.claim_coverage_warnings.len()
+        ));
         for v in &report.claim_coverage_warnings {
             summary.push_str(&format!("- {}\n", v));
         }
@@ -700,5 +729,34 @@ mod metric_tests {
             Some("Learning Lead"),
         );
         assert!(matched.is_empty());
+    }
+
+    #[test]
+    fn coverage_warnings_do_not_fail_the_report() {
+        let claims = [claim("Cut planning time from eight hours to thirty minutes")];
+        let draft = "I cut planning time at Acme and shipped the release notes.";
+        let report = super::evaluate_draft(
+            draft,
+            &claims,
+            &["claim-1".to_string()],
+            &[],
+            Some("Acme"),
+            None,
+        )
+        .expect("the draft is checkable");
+
+        assert_eq!(
+            report.claim_coverage_warnings.len(),
+            1,
+            "{:?}",
+            report.claim_coverage_warnings
+        );
+        assert!(
+            report.claim_coverage_warnings[0].contains("was not used in this document"),
+            "{:?}",
+            report.claim_coverage_warnings
+        );
+        assert!(!report.blocking, "a missing claim is not a blocking class");
+        assert!(report.passed, "coverage is advisory, not a failure");
     }
 }

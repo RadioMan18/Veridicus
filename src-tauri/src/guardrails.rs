@@ -882,12 +882,9 @@ pub fn evaluate_document_with_base(
         }
 
         for (label, value) in [("employer", employer), ("role", role)] {
-            let value = value.map(str::trim).filter(|value| {
-                !value.is_empty()
-                    && !value.eq_ignore_ascii_case("unknown")
-                    && !value.eq_ignore_ascii_case("unknown company")
-            });
-            let Some(value) = value else {
+            // The composer's own "no employer" rule, so the letterhead and this
+            // finding cannot disagree about whether a name was known.
+            let Some(value) = crate::skills::identified_value(value) else {
                 // The posting named no employer, which is why the letter opens generically.
                 // Saying so is the review screen's only clue that the greeting is on purpose.
                 if label == "employer" {
