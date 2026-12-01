@@ -11,6 +11,8 @@ import {
 interface SettingsViewProps {
   workspacePath: string;
   gitActive: boolean;
+  /** What the last launch restored from a pre-rename CareerOS workspace. */
+  importedFromLegacy: string[];
   setupComplete: boolean;
   onOpenModels: () => void;
   onOpenSetup: () => void;
@@ -39,9 +41,16 @@ function formatTime(value: string | null) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
+// A short, honest summary of an import list: the first few paths, then a count.
+function summarizeImported(paths: string[]) {
+  const shown = paths.slice(0, 3).join(', ');
+  return paths.length > 3 ? `${shown} and ${paths.length - 3} more` : shown;
+}
+
 export default function SettingsView({
   workspacePath,
   gitActive,
+  importedFromLegacy,
   setupComplete,
   onOpenModels,
   onOpenSetup,
@@ -165,6 +174,13 @@ export default function SettingsView({
               ? 'Local git history is active for your applications.'
               : 'No local git history yet.'}
           </p>
+          {importedFromLegacy.length > 0 && (
+            <p className="mt-2 text-xs text-aether-text">
+              Restored {importedFromLegacy.length}{' '}
+              {importedFromLegacy.length === 1 ? 'item' : 'items'} from your previous CareerOS
+              workspace on this launch: {summarizeImported(importedFromLegacy)}.
+            </p>
+          )}
         </div>
       </section>
 

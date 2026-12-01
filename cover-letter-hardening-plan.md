@@ -306,9 +306,9 @@ as the model's own opening rather than prefixed with a second greeting.
 `skipped_read_only`), `refresh_templates_best_effort` feeding
 `SkillExecutionResult.template_notice`, and `merge_legacy_into` + `record_legacy_import` in
 `workspace.rs`, with `WorkspaceStatus.imported_from_legacy` naming what this launch imported.
-Two honest limits: no screen renders that field yet (the review UI is Batch C), and the
-read-only skip is covered by inspection only — the suite cannot rely on making a fixture
-read-only on Windows.
+The workspace card in `SettingsView` renders the import list, so a user whose claims came back
+from the old folder reads why instead of guessing. One honest limit remains: the read-only skip
+is covered by inspection only — the suite cannot rely on making a fixture read-only on Windows.
 
 **Acceptance criteria**
 

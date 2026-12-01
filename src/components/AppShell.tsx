@@ -36,6 +36,8 @@ interface WorkspaceStatus {
   root_path: string;
   initialized: boolean;
   git_active: boolean;
+  /** Files a pre-rename CareerOS workspace contributed on this launch. */
+  imported_from_legacy?: string[];
 }
 
 interface AiDisclosureState {
@@ -381,6 +383,7 @@ export default function AppShell() {
             <SettingsView
               workspacePath={workspace?.root_path || ''}
               gitActive={Boolean(workspace?.git_active)}
+              importedFromLegacy={workspace?.imported_from_legacy ?? []}
               setupComplete={setupComplete}
               onOpenModels={() => setSettingsOpen(true)}
               onOpenSetup={() => setSetupOpen(true)}
