@@ -350,7 +350,9 @@ pub async fn generate_application_pack(
 
     let resume = read_document(&application_id, "resume.md");
     let letter = read_document(&application_id, "cover-letter.md");
-    let prep = read_document(&application_id, "interview-prep.md");
+    // Rendered from the stored prep, so a prep written before 1.0.3 prints its
+    // cited evidence here exactly as `/questions` does.
+    let prep = crate::interview_prep::render_export(Some(&conn), &application_id).ok();
     let jd = read_document(&application_id, "job-description.md").unwrap_or_default();
     if resume.is_none() && letter.is_none() {
         return Err("No generated materials for this application. Run /apply first.".to_string());
