@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import RoleFit, { type PersistedGap, type RoleFitAnalysis } from './RoleFit';
+import { useEvidenceLabels } from '../lib/evidenceLabels';
 
 interface ApplicationRecord {
   id: string;
@@ -17,6 +18,7 @@ export default function FitView({ onStartApply }: { onStartApply: () => void }) 
   const [gaps, setGaps] = useState<PersistedGap[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const labels = useEvidenceLabels(selected);
 
   useEffect(() => {
     let active = true;
@@ -103,6 +105,7 @@ export default function FitView({ onStartApply }: { onStartApply: () => void }) 
               <RoleFit
                 analysis={analysis}
                 gaps={gaps}
+                labels={labels}
                 onDecision={() => selected && void load(selected)}
               />
             )}

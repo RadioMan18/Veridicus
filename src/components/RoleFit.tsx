@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { CheckCircle2, HelpCircle, MinusCircle, XCircle } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { pushToast } from './Toaster';
+import { EvidenceChip, EvidenceDialog, type EvidenceTarget } from './EvidenceChip';
+import type { EvidenceLookup } from '../lib/evidenceLabels';
 
 export interface KeywordCoverage {
   term: string;
@@ -65,12 +68,16 @@ function CoverageMark({ covered }: { covered: boolean }) {
 export default function RoleFit({
   analysis,
   gaps,
+  labels,
   onDecision,
 }: {
   analysis: RoleFitAnalysis | null;
   gaps: PersistedGap[];
+  labels: EvidenceLookup;
   onDecision?: () => void;
 }) {
+  const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
+
   const decide = async (id: string, status: string) => {
     try {
       await invoke('set_gap_status', { gapId: id, status });
@@ -147,12 +154,8 @@ export default function RoleFit({
         ) : (
           <ul className="flex flex-wrap gap-1.5">
             {strengths.map((claimId) => (
-              <li
-                key={claimId}
-                className="rounded border border-aether-success/50 bg-aether-bg px-2 py-0.5 font-mono text-meta text-aether-success"
-                title={`Confirmed claim ${claimId}`}
-              >
-                {claimId.slice(0, 8)}
+              <li key={claimId}>
+                <EvidenceChip kind="claim" id={claimId} labels={labels} onOpen={setEvidence} />
               </li>
             ))}
           </ul>
@@ -286,6 +289,8 @@ export default function RoleFit({
           </div>
         )}
       </section>
+
+      <EvidenceDialog target={evidence} labels={labels} onClose={() => setEvidence(null)} />
     </div>
   );
 }

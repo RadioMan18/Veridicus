@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import Markdown from './Markdown';
 import { withCompletionChime } from '../lib/completionSound';
 import { MockHistoryStrip, type MockSessionRecord } from './MockInterview';
+import { EvidenceChip, EvidenceDialog, type EvidenceTarget } from './EvidenceChip';
+import { useEvidenceLabels } from '../lib/evidenceLabels';
 
 interface InterviewQuestion {
   question: string;
@@ -61,6 +63,8 @@ export default function PrepView({ onOpenFit }: { onOpenFit?: () => void }) {
   const [prepError, setPrepError] = useState<string | null>(null);
   const [prepLoading, setPrepLoading] = useState(false);
   const [mockSessions, setMockSessions] = useState<MockSessionRecord[]>([]);
+  const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
+  const labels = useEvidenceLabels(appId);
 
   useEffect(() => {
     invoke<ApplicationRecord[]>('get_application_records')
@@ -297,22 +301,24 @@ export default function PrepView({ onOpenFit }: { onOpenFit?: () => void }) {
                             What a strong answer includes: {question.evidence}
                           </p>
                           {(question.claim_ids.length > 0 || question.gap_ids.length > 0) && (
-                            <p className="mt-1 flex flex-wrap gap-1">
+                            <p className="mt-1 flex flex-wrap items-center gap-1">
                               {question.claim_ids.map((id) => (
-                                <span
+                                <EvidenceChip
                                   key={id}
-                                  className="rounded bg-aether-bg px-1.5 py-0.5 font-mono text-meta text-aether-text-muted"
-                                >
-                                  {id}
-                                </span>
+                                  kind="claim"
+                                  id={id}
+                                  labels={labels}
+                                  onOpen={setEvidence}
+                                />
                               ))}
                               {question.gap_ids.map((id) => (
-                                <span
+                                <EvidenceChip
                                   key={id}
-                                  className="rounded bg-aether-warning/10 px-1.5 py-0.5 font-mono text-meta text-aether-warning"
-                                >
-                                  gap {id}
-                                </span>
+                                  kind="gap"
+                                  id={id}
+                                  labels={labels}
+                                  onOpen={setEvidence}
+                                />
                               ))}
                             </p>
                           )}
@@ -353,22 +359,25 @@ export default function PrepView({ onOpenFit }: { onOpenFit?: () => void }) {
                       <p><span className="text-aether-text-muted">Task:</span> {story.task}</p>
                       <p><span className="text-aether-text-muted">Action:</span> {story.action}</p>
                       <p><span className="text-aether-text-muted">Result:</span> {story.result}</p>
-                      <p className="flex flex-wrap gap-1 pt-1">
+                      <p className="flex flex-wrap items-center gap-1 pt-1">
                         {story.claim_ids.map((id) => (
-                          <span
+                          <EvidenceChip
                             key={id}
-                            className="rounded bg-aether-bg px-1.5 py-0.5 font-mono text-meta text-aether-text-muted"
-                          >
-                            {id}
-                          </span>
+                            kind="claim"
+                            id={id}
+                            labels={labels}
+                            onOpen={setEvidence}
+                          />
                         ))}
                         {story.gap_ids.map((id) => (
-                          <span
+                          <EvidenceChip
                             key={id}
-                            className="rounded bg-aether-primary/10 px-1.5 py-0.5 font-mono text-meta text-aether-primary-ink"
-                          >
-                            covers {id}
-                          </span>
+                            kind="gap"
+                            id={id}
+                            labels={labels}
+                            onOpen={setEvidence}
+                            prefix="covers"
+                          />
                         ))}
                       </p>
                     </div>
@@ -381,6 +390,8 @@ export default function PrepView({ onOpenFit }: { onOpenFit?: () => void }) {
           )}
         </>
       )}
+
+      <EvidenceDialog target={evidence} labels={labels} onClose={() => setEvidence(null)} />
     </div>
   );
 }

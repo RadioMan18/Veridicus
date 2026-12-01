@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Markdown from './Markdown';
+import { EvidenceChip, EvidenceDialog, type EvidenceTarget } from './EvidenceChip';
+import { useEvidenceLabels } from '../lib/evidenceLabels';
 
 /**
  * The mock interview panel.
@@ -834,6 +836,8 @@ export default function MockSessionPanel({
     ? session.drill.results.filter((result) => !result.improved)
     : [];
   const asking = session.status === 'asking';
+  const labels = useEvidenceLabels(session.plan.application_id ?? '');
+  const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
   const activeFollowUp = session.active?.followUp ?? null;
 
   return (
@@ -972,10 +976,30 @@ export default function MockSessionPanel({
                 </div>
                 <p className="mt-1 text-row text-aether-text">{current.text}</p>
                 {!simulation && (
-                  <p className="mt-2 text-meta text-aether-text-muted">
-                    A strong answer includes: {current.evidence}
-                  </p>
+                  <>
+                    <p className="mt-2 text-meta text-aether-text-muted">
+                      A strong answer includes: {current.evidence}
+                    </p>
+                    {current.claim_ids.length > 0 && (
+                      <p className="mt-1 flex flex-wrap items-center gap-1">
+                        {current.claim_ids.map((id) => (
+                          <EvidenceChip
+                            key={id}
+                            kind="claim"
+                            id={id}
+                            labels={labels}
+                            onOpen={setEvidence}
+                          />
+                        ))}
+                      </p>
+                    )}
+                  </>
                 )}
+                <EvidenceDialog
+                  target={evidence}
+                  labels={labels}
+                  onClose={() => setEvidence(null)}
+                />
                 <p className="mt-2 text-meta text-aether-text-muted">
                   90–120s is typical; 3 minutes is long.
                 </p>

@@ -13,10 +13,58 @@ import Dialog from './Dialog';
 import RoleFit, { type PersistedGap } from './RoleFit';
 import { pushToast } from './Toaster';
 import { documentProvenance } from '../lib/documentProvenance';
+import { EvidenceChip, EvidenceDialog, type EvidenceTarget } from './EvidenceChip';
+import { useEvidenceLabels, type EvidenceLookup } from '../lib/evidenceLabels';
 
 interface ApplicationDetailProps {
   result: any;
   onClose: () => void;
+}
+
+/**
+ * The evidence a recruiter-review point cites. Points cite `claim:<id>` and
+ * `gap:<id>` from the ledger, plus `marker:<id>` and `ats:missing`, whose text
+ * the review itself carries. Ledger items open the entry; the rest read inline.
+ */
+function ReviewEvidence({
+  ids,
+  summaries,
+  labels,
+  onOpen,
+}: {
+  ids: string[];
+  summaries: Map<string, string>;
+  labels: EvidenceLookup;
+  onOpen: (target: EvidenceTarget) => void;
+}) {
+  if (ids.length === 0) return null;
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-meta text-aether-text-muted">
+      {ids.map((id) => {
+        const [kind, ...rest] = id.split(':');
+        const ledgerId = rest.join(':');
+        if ((kind === 'claim' || kind === 'gap') && ledgerId) {
+          return (
+            <EvidenceChip
+              key={id}
+              kind={kind}
+              id={ledgerId}
+              labels={labels}
+              onOpen={onOpen}
+            />
+          );
+        }
+        return (
+          <span
+            key={id}
+            className="rounded border border-aether-border bg-aether-bg px-1.5 py-0.5"
+          >
+            {summaries.get(id) ?? rest.join(':')}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 function folderOf(result: any): string | null {
@@ -221,9 +269,17 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
   const [disclosureAcked, setDisclosureAcked] = useState(false);
   const [exportingIncidents, setExportingIncidents] = useState(false);
   const [gaps, setGaps] = useState<PersistedGap[]>([]);
+  const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
   const [approvedWording, setApprovedWording] = useState('');
   const [savingWording, setSavingWording] = useState(false);
   const folder = folderOf(result);
+  const labels = useEvidenceLabels(result.application_id ?? '');
+  const reviewSummaries = new Map<string, string>(
+    ((result.recruiter_review?.evidence ?? []) as { id: string; summary: string }[]).map((item) => [
+      item.id,
+      item.summary,
+    ]),
+  );
 
   const loadGaps = async () => {
     try {
@@ -542,7 +598,12 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
           <Compass size={16} className="text-aether-primary-ink" />
           Role fit
         </h3>
-        <RoleFit analysis={result.gap_analysis ?? null} gaps={gaps} onDecision={loadGaps} />
+        <RoleFit
+          analysis={result.gap_analysis ?? null}
+          gaps={gaps}
+          labels={labels}
+          onDecision={loadGaps}
+        />
       </section>
 
       <section className="mb-4 rounded-xl border border-aether-border bg-aether-surface p-4">
@@ -570,6 +631,8 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
         </div>
       </section>
 
+      <EvidenceDialog target={evidence} labels={labels} onClose={() => setEvidence(null)} />
+
       {result.recruiter_review && (
         <section className="mb-4 rounded-xl border border-aether-border bg-aether-surface p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -593,9 +656,12 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
                 {(result.recruiter_review.strengths || []).map((point: any, index: number) => (
                   <li key={`strength-${index}`} className="text-body text-aether-text">
                     {point.text}
-                    <span className="mt-0.5 block font-mono text-meta text-aether-text-muted">
-                      {(point.evidence || []).join(', ')}
-                    </span>
+                    <ReviewEvidence
+                      ids={point.evidence || []}
+                      summaries={reviewSummaries}
+                      labels={labels}
+                      onOpen={setEvidence}
+                    />
                   </li>
                 ))}
               </ul>
@@ -606,9 +672,12 @@ export default function ApplicationDetail({ result, onClose }: ApplicationDetail
                 {(result.recruiter_review.weaknesses || []).map((point: any, index: number) => (
                   <li key={`weakness-${index}`} className="text-body text-aether-text">
                     {point.text}
-                    <span className="mt-0.5 block font-mono text-meta text-aether-text-muted">
-                      {(point.evidence || []).join(', ')}
-                    </span>
+                    <ReviewEvidence
+                      ids={point.evidence || []}
+                      summaries={reviewSummaries}
+                      labels={labels}
+                      onOpen={setEvidence}
+                    />
                   </li>
                 ))}
               </ul>
