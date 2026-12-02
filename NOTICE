@@ -36,7 +36,7 @@ installed next to the binaries.
 The binaries are the upstream project's own builds, unmodified. Source for the exact versions is
 available from https://poppler.freedesktop.org/ and from each support library's project. If you need
 the corresponding source for the binaries in a particular release of Veridicus and cannot obtain it
-upstream, open an issue at https://github.com/RadioMan18/Veridicus/issues and it will be provided.
+upstream, open an issue at https://github.com/ThreeChopt/Veridicus/issues and it will be provided.
 
 ## Fonts
 

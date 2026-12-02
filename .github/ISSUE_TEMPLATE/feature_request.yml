@@ -8,7 +8,7 @@ body:
       value: |
         Veridicus is a local-first desktop app with a narrow promise: it only states what the claims ledger can support, and it keeps resume and posting text on the machine. Ideas that fit that promise are welcome; ideas that need a hosted service, telemetry or a cloud model usually are not, so say up front if yours does.
 
-        A change to the honesty guardrails needs agreement before code, because weakening a check to make a document pass is the one thing this project will not do. See [CONTRIBUTING.md](https://github.com/RadioMan18/Veridicus/blob/main/CONTRIBUTING.md).
+        A change to the honesty guardrails needs agreement before code, because weakening a check to make a document pass is the one thing this project will not do. See [CONTRIBUTING.md](https://github.com/ThreeChopt/Veridicus/blob/main/CONTRIBUTING.md).
 
   - type: textarea
     id: problem

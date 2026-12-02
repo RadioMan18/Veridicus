@@ -10,8 +10,8 @@ body:
 
         **Stop and read first:**
 
-        - A security problem does not belong in a public issue. Follow [SECURITY.md](https://github.com/RadioMan18/Veridicus/blob/main/SECURITY.md) instead.
-        - A misleading sentence, a missed false claim or a false block in generated text is an AI concern, not a bug. Use the in-app **Report a problem with this output** action or [docs/CONCERNS-CHANNEL.md](https://github.com/RadioMan18/Veridicus/blob/main/docs/CONCERNS-CHANNEL.md).
+        - A security problem does not belong in a public issue. Follow [SECURITY.md](https://github.com/ThreeChopt/Veridicus/blob/main/SECURITY.md) instead.
+        - A misleading sentence, a missed false claim or a false block in generated text is an AI concern, not a bug. Use the in-app **Report a problem with this output** action or [docs/CONCERNS-CHANNEL.md](https://github.com/ThreeChopt/Veridicus/blob/main/docs/CONCERNS-CHANNEL.md).
         - Search the open and closed issues before filing; a duplicate costs a round trip.
 
         Do not paste your ledger, resume text, generated documents or anything else you would not want public. Trim tracking parameters off a posting URL.

@@ -1,6 +1,6 @@
 ﻿# Veridicus User Guide
 
-This guide covers Veridicus 1.0.3, the current release. The installers are attached to the [v1.0.3 release](https://github.com/RadioMan18/Veridicus/releases/tag/v1.0.3).
+This guide covers Veridicus 1.0.3, the current release. The installers are attached to the [v1.0.3 release](https://github.com/ThreeChopt/Veridicus/releases/tag/v1.0.3).
 
 ## Getting Started
 

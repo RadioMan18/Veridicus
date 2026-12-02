@@ -59,7 +59,7 @@ The GitHub release for this version was withdrawn on 2026-11-11, because both in
 - First public release: Tauri 2 desktop app with a SQLCipher-encrypted claims ledger, the `/apply` pipeline, interview practice, application tracking and the honesty guardrails that ground generated documents in confirmed claims.
 - MSI and NSIS installers. Neither is code-signed, so Windows SmartScreen warns on first run.
 
-[1.0.3]: https://github.com/RadioMan18/Veridicus/releases/tag/v1.0.3
-[1.0.2]: https://github.com/RadioMan18/Veridicus/releases/tag/v1.0.2
-[1.0.1]: https://github.com/RadioMan18/Veridicus/tree/v1.0.1
-[1.0.0]: https://github.com/RadioMan18/Veridicus/tree/v1.0.0
+[1.0.3]: https://github.com/ThreeChopt/Veridicus/releases/tag/v1.0.3
+[1.0.2]: https://github.com/ThreeChopt/Veridicus/releases/tag/v1.0.2
+[1.0.1]: https://github.com/ThreeChopt/Veridicus/tree/v1.0.1
+[1.0.0]: https://github.com/ThreeChopt/Veridicus/tree/v1.0.0

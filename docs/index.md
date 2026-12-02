@@ -6,10 +6,10 @@ airplane_demo: false
 
 Veridicus is a Windows desktop application for a job search that will not state what you cannot verify. Every generated sentence is grounded in a claims ledger of confirmed facts, and a model that invents, pads or contradicts the ledger is rejected and retried rather than shipped. Inference runs locally through Ollama, so resumes and job descriptions never leave the machine.
 
-- [Source repository](https://github.com/RadioMan18/Veridicus)
-- [Latest release and installers](https://github.com/RadioMan18/Veridicus/releases/latest)
-- [User guide](https://github.com/RadioMan18/Veridicus/blob/main/USER_GUIDE.md)
-- [Changelog](https://github.com/RadioMan18/Veridicus/blob/main/CHANGELOG.md)
+- [Source repository](https://github.com/ThreeChopt/Veridicus)
+- [Latest release and installers](https://github.com/ThreeChopt/Veridicus/releases/latest)
+- [User guide](https://github.com/ThreeChopt/Veridicus/blob/main/USER_GUIDE.md)
+- [Changelog](https://github.com/ThreeChopt/Veridicus/blob/main/CHANGELOG.md)
 
 ## Ten seconds with the network off
 
