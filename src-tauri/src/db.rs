@@ -349,6 +349,7 @@ mod schema_tests {
 
         drop(conn);
         let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
