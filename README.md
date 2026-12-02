@@ -4,7 +4,7 @@
 
 *A Three Chopt instrument.*
 
-[![CI](https://github.com/ThreeChopt/veridicus/actions/workflows/ci.yml/badge.svg)](https://github.com/ThreeChopt/veridicus/actions/workflows/ci.yml)
+[![CI](https://github.com/ThreeChopt/Veridicus/actions/workflows/ci.yml/badge.svg)](https://github.com/ThreeChopt/Veridicus/actions/workflows/ci.yml)
 
 **Current release: [v1.0.3](https://github.com/ThreeChopt/Veridicus/releases/tag/v1.0.3).** Windows installers are attached to that release; the [changelog](CHANGELOG.md) says what changed.
 
