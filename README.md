@@ -1,4 +1,8 @@
+<img src="docs/brand/three-notch.svg" width="34" height="34" alt="Three Chopt">
+
 # Veridicus
+
+*A Three Chopt instrument.*
 
 [![CI](https://github.com/RadioMan18/veridicus/actions/workflows/ci.yml/badge.svg)](https://github.com/RadioMan18/veridicus/actions/workflows/ci.yml)
 
@@ -15,6 +19,31 @@ Every generated sentence is grounded in a **Claims Ledger** of confirmed facts; 
 `/bullets` drafts a stronger version of each resume bullet from your confirmed claims, then re-checks the draft before showing it. In the clip the first bullet keeps a 47% figure that nothing in the ledger supports, so it is blocked and the offending number is named; the second is grounded and comes back rewritten. The same run is in [docs/demo/bullets-review.png](docs/demo/bullets-review.png) as a still, and as [an MP4](docs/demo/bullets-demo.mp4).
 
 The model's draft in this recording comes from the checked-in fixture `src-tauri/eval/demo-bullets.json` rather than a live local model, so the result is reproducible; the classifiers that block and accept the bullets are the ordinary ones, and the fixture still goes through every one of them.
+
+## Ten seconds with the network off
+
+Veridicus does the work on your machine. Not "works offline after a sync" — there is no sync to wait for.
+
+**The test:**
+
+1. Run `/apply <url>` once with the network on, so the posting is fetched and a model is on disk.
+2. Turn off Wi-Fi and unplug the Ethernet cable.
+3. Run `/bullets` from the command palette. It rewrites each resume bullet from your confirmed claims, then re-checks the draft before showing it.
+4. The rewrite arrives. The header still reads **Local only · Ollama ready**.
+
+<!-- Airplane-mode clip to add here once recorded. Drop docs/demo/airplane-mode.gif (plus .mp4 and .png),
+     then replace this comment with the two lines below. GitHub renders Markdown directly, so the docs
+     page's airplane_demo Liquid flag has no effect here.
+
+     ![The taskbar showing Airplane mode on and Ethernet unplugged, while /bullets rewrites a resume bullet and the header still reads Local only · Ollama ready](docs/demo/airplane-mode.gif)
+
+     Recorded with the network actually off: the taskbar shows Wi-Fi and Ethernet disconnected, the header
+     still reads **Local only · Ollama ready**, and /bullets returns the rewritten bullet. The same run is in
+     [docs/demo/airplane-mode.png](docs/demo/airplane-mode.png) as a still, and as [an MP4](docs/demo/airplane-mode.mp4). -->
+
+It has to work this way. Ollama answers on `127.0.0.1:11434`, Typst and Poppler ship inside the installer, and nothing in the pipeline calls a remote service. **The only network request is the initial fetch of the posting** — which is why the test starts from a posting already on disk. With the network down, `/apply <url>` stops at that step and says why; it does not pretend to have fetched anything.
+
+The first run needs the network once, to pull a model. After that, not at all.
 
 ## Features
 
@@ -244,3 +273,7 @@ The limitations are part of the record: it is local and unsigned, rule changes a
 ## License
 
 Released under the [Apache License 2.0](LICENSE). You are free to use, modify and distribute Veridicus under its terms; the licence text in [`LICENSE`](LICENSE) is authoritative. The bundled Typst and Poppler binaries bring their own licences, credited in [`NOTICE`](NOTICE).
+
+---
+
+Three Chopt · threechopt.co

@@ -29,6 +29,8 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Three Chopt",
+    "copyright": "© 2026 Three Chopt. All rights reserved.",
     "targets": ["msi", "nsis"],
     "icon": ["icons/icon.ico"],
     "resources": ["sidecars/*"],

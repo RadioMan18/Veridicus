@@ -26,6 +26,7 @@ import Dialog from './Dialog';
 import ShortcutSheet from './ShortcutSheet';
 import Toaster from './Toaster';
 import TrustStatus from './TrustStatus';
+import AboutDialog from './AboutDialog';
 import { primeCompletionAudio } from '../lib/completionSound';
 
 interface SetupWizardState {
@@ -80,6 +81,7 @@ export default function AppShell() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupComplete, setSetupComplete] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [briefingContent, setBriefingContent] = useState('');
   const [briefingTitle, setBriefingTitle] = useState('');
@@ -324,12 +326,20 @@ export default function AppShell() {
             <span className={`h-2 w-2 rounded-full ${statusTone}`} />
             {statusLabel}
           </p>
-          <button
-            onClick={() => setShortcutsOpen(true)}
-            className="text-meta text-aether-text-muted transition hover:text-aether-text"
-          >
-            Keyboard shortcuts (?)
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShortcutsOpen(true)}
+              className="text-meta text-aether-text-muted transition hover:text-aether-text"
+            >
+              Keyboard shortcuts (?)
+            </button>
+            <button
+              onClick={() => setAboutOpen(true)}
+              className="text-meta text-aether-text-muted transition hover:text-aether-text"
+            >
+              About
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -420,6 +430,7 @@ export default function AppShell() {
         onClose={() => setBriefingOpen(false)}
       />
       <ShortcutSheet isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <AboutDialog isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Dialog
         isOpen={Boolean(disclosure && !disclosure.acknowledged)}
         onClose={() => {}}
